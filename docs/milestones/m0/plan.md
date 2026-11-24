@@ -54,6 +54,7 @@ Decisions that meet the decision-log bar are D63 to D67, plus clarifications to 
 - **Price guard (D46).** `air.CheckExpectedTotal(expected *Money, actual Money) error` returns `price_changed` with the new total. Adapters call it at the last point before money moves.
 - **Idempotency hash.** SHA-256 of the request's JSON with `IdempotencyKey` cleared. Card fields are already redacted by their JSON encoding.
 - **Fare copy (D31).** At Book, each order item fare component is matched to the offer fare component with the same segment refs whose offer item covers the order item's passengers. At Retrieve, it is matched to the stored order item with the same ID and segment refs. A zero field is filled from the match, and its name is added to `FromBooking`. `Net` is copied only when `FareType` was filled.
+- **Default offer expiry.** An offer whose supplier states no expiry gets one 20 minutes after it was received, set on the offer itself, so the caller sees when Huginn will refuse it.
 - **Passenger refs.** A search passenger with no `Ref` gets `P1`, `P2`… by position before any adapter runs, so offers and Book always share refs.
 - **Expired offers.** `GetOffer` returns `ErrExpired` for a record past `ExpiresAt`, so the engine can answer `offer_expired`. Rows expired for over an hour, and idempotency keys past their TTL, are deleted on the next write. There is no background job (D43).
 

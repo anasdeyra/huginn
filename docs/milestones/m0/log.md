@@ -31,3 +31,34 @@ Scoping session between the user and Opus. Outcomes:
   - `PaymentKind` used `agency_cash`, while the descriptor's `pay.methods` says `cash` (D62). It is now `cash`, `card`, `credit` and `easy_pay`, so the engine can check a payment against the descriptor with no mapping. architecture.md updated.
   - The glossary defines a fare family as a code and a name, so `FareComponent` gained `FareFamilyName`. `FareFamily` holds the code.
 - **Checks:** `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green.
+
+## Phases 2 and 3, in parallel (2026-11-24)
+
+Both depend only on `air`, so they ran at the same time in one checkout. To keep the two agents from racing on `go.mod`, Opus added both dependencies first: `modernc.org/sqlite` v1.63.0 and `go.yaml.in/yaml/v3` v3.0.6. `go get` raised the `go` line to `go 1.26.0`. Each agent tested only its own package.
+
+### Phase 2: adapter SDK and descriptor
+
+- **Brief:** [phases/02-adapter.md](phases/02-adapter.md). Sonnet, 12 tool calls, about 5 minutes.
+- **Delivered:** package `adapter`: the operation interfaces, `Adapter`, `Redactor`, sentinel errors, state blob helpers, `Check`, and the descriptor with `Load`, `Narrow`, `Carrier`, `Hash`, `JSON`, `Offered`, and typed reads with per-state overrides (`Shop`, `Book`, `Pay`, `Effective`). About 1,300 lines with tests.
+- **Agent choices accepted:**
+  - `Check` also fails when the descriptor's `adapter` differs from `Name()`.
+  - A `false` operation is legal only in a partial descriptor (`restrict` or `carriers`), never in a base.
+  - A restrict's top-level keys also narrow the `held` and `issued` overrides, so an override can never stay wider than the restrict.
+  - A restrict cannot carry `carriers`. `Carrier(code)` applies one carrier entry and drops the block.
+  - List order is part of the hash. Only map key order is canonical.
+  - Open-ended lists stay open: passenger types, genders, document and contact kinds, loyalty, card brands, required card fields and `content.conditions`. adapters.md lists only the five vocabularies in its table as closed.
+- **Review:** read `narrow.go` and the build and read paths in `descriptor.go` against D53, D54, D61 and D63. No findings.
+
+### Phase 3: store
+
+- **Brief:** [phases/03-store.md](phases/03-store.md). Sonnet, 6 tool calls, about 2 minutes.
+- **Delivered:** package `store` (the `Storage` hook and sentinel errors), the SQLite implementation, and the reusable suite `store/storetest.Run`. The suite runs against a temp file and against `:memory:`: 30 subtests.
+- **Agent choices accepted:**
+  - One pooled connection (`SetMaxOpenConns(1)`), so writers queue instead of failing with "database is locked", and `:memory:` keeps a single database. Reads share that connection too, marked `shortcut:`.
+  - The DSN sets `_txlock=immediate`.
+  - A lease is one upsert that takes over only an expired row. Release deletes by a random token.
+  - `FinishIdempotent` on a purged key returns `ErrNotFound`.
+  - A finished replay returns a non-nil empty slice, so it differs from "run the call".
+  - Orders and leases are never purged.
+- **Review finding, for phase 5:** an offer with a zero `ExpiresAt` (supplier stated none) is purged on the next write and answers `ErrExpired` at once. The plan now sets a default expiry of 20 minutes in the engine.
+- **Checks (both phases):** `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green, 102 tests in 4 packages.

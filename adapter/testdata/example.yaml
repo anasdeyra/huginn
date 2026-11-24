@@ -1,0 +1,80 @@
+adapter: amadeus-ndcx
+schema: 1                          # descriptor schema version, owned by Huginn. The engine refuses a descriptor it cannot read (D56)
+operations:                        # one map: a bare entry means supported in every state (D53)
+  shop:
+    trip_types: [one_way, return, multi_city]
+    max_slices: 6                  # most journeys in one search (matrix: 2 to 6 per carrier)
+    max_passengers: 9
+    passenger_types: [ADT, CHD, INF]  # codes as in air.PassengerSpec
+    currency_override: true        # the caller may ask a selling currency other than the point of sale's
+    fare_request: [published, private, corporate]  # fare types a search can ask for (D62)
+    filters: [cabin, carriers, direct_only, max_stops, time_window, flight_number, free_baggage, refundable]  # applied by the supplier. Any other filter in the request is applied by the engine after the search (D58)
+  price:
+    guarantee: until-deadline      # until-deadline | in-session | none (NDC[X] is stateless)
+    by_itinerary: false            # true: prices given flights without a search (D51)
+  book:
+    hold: true                     # book now, pay before the time limit
+    payment: separate              # separate | with-book. with-book: one supplier call books and pays, so there is no hold and no pay operation (D57)
+    passenger_data:                # what the supplier accepts at Book (D62)
+      name_max_length: 59
+      genders: [M, F, X]
+      document_kinds: [passport, visa, address]
+      contact_kinds: [phone, email, mobile, rep_contact]
+      loyalty: [frequent_flyer]
+  pay:
+    methods: [cash, card, credit, easy_pay]  # cash: agency settlement. credit: retained airline credit. easy_pay: IATA Easy Pay (D62)
+    card_brands: [VI, CA, AX, DC, DS, JC, TP]  # TP is UATP. Only when `card` is a method
+    card_fields_required: [holder_name, cvv]  # from holder_name, holder_address, holder_email, cvv. Number and expiry are always required
+    settlement: [bsp, arc, direct]
+    ticket_stock: airline          # airline | neutral
+    same_day: true                 # may pay within 24 hours of departure
+    installments: false
+    three_ds: one_step             # one_step | none
+  retrieve: {}
+  seat_map:
+    when: [shop, held, issued]
+  services:                        # Services and AddServices share one declaration
+    kinds: [checked_bag, cabin_bag, seat, meal, bundle]
+    when: [shop, held, issued]
+    by_passenger: true             # can act on one passenger of a multi-passenger order item (D35, D60). Default false
+    held: {kinds: [seat, meal]}    # a state key overrides only what differs
+  reshop:                          # Reshop, ReshopQuote and ReshopConfirm
+    when: [held, issued]
+    all_segments: true             # an exchange may touch every segment
+    change_kinds: [date, time_only, cabin, itinerary, partially_flown]
+    change_location: true          # origin or destination may change, not only dates
+    ancillaries: true              # bought services are carried over and re-priced
+    by_passenger: false
+    held: {all_segments: false}
+  passenger_update:
+    fields: [contacts, documents, frequent_flyer, title, first_name, last_name, gender, birth_date, special_services]
+    when: [held, issued]
+    issued: {fields: [contacts, documents, special_services]}
+  cancel:
+    modes: [release, void, refund] # release: held order, void: issued ticket in its void window, refund: issued ticket
+    quote: true                    # supplier supports QuoteCancel (D48)
+    by_passenger: true
+content:
+  fare_families: true
+  fare_types: [published, private, corporate]  # the fare types the adapter can tell apart. Anything else is `unknown` (D59)
+  net_fares: false                 # the supplier states when an amount is net (D38)
+  commissions: false               # the supplier returns the agent commission. Carried as data, never used for markup (D49)
+  conditions:                      # which fare-condition data the supplier returns, and on what (D53)
+    offer: [penalties, no_show, rule_text, baggage]
+    order: [penalties, no_show, refundable, exchangeable]
+  penalty_amounts: stated          # stated | none. none: the supplier says "allowed" with no price, so no caller may call it free
+corporate:                         # absent: the channel takes no corporate code (D37)
+  fields: [corporate_id]           # Air France-KLM would declare [corporate_id, osin]
+  required: [corporate_id]
+limits:
+  max_tps: 10                      # per limit key, that is per access credential
+  sessions: stateless              # stateless | pooled (pooled: Huginn keeps stateful supplier sessions, D29)
+  max_sessions: 4                  # pool cap per limit key, only when pooled
+  timeout_ms: {read: 8000, write: 30000}
+carriers:                          # per-carrier narrowing on aggregator channels (D54)
+  XX:
+    operations:
+      book: {hold: false}
+  YY:
+    operations:
+      reshop: false
