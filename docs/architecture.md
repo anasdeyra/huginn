@@ -342,6 +342,8 @@ type Storage interface {
 	// ErrInProgress while the first call runs, ErrKeyReused on a different hash.
 	BeginIdempotent(ctx context.Context, owner, key string, reqHash []byte, ttl time.Duration) (stored []byte, err error)
 	FinishIdempotent(ctx context.Context, owner, key string, result []byte) error
+	// Frees an in-progress key whose call never reached the supplier.
+	AbortIdempotent(ctx context.Context, owner, key string) error
 }
 
 type OfferRecord struct {

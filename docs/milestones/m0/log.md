@@ -98,3 +98,22 @@ Both depend only on `air`, so they ran at the same time in one checkout. To keep
   - A caller's own ref `P2` could collide with an auto-assigned `P2`. A collision now fails with `invalid_request`, with a test.
   - The default in-memory store was never closed. `Engine.Close` now closes what `New` opened, and leaves a store passed with `WithStorage` to its owner.
 - **Checks:** `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green.
+
+## Phase 5b: engine order flow (2026-11-24)
+
+- **Brief:** [phases/05b-engine-orders.md](phases/05b-engine-orders.md). Sonnet, 19 tool calls, about 4 minutes.
+- **Delivered:** `Price`, `Book`, `Pay` and `Retrieve` in `order.go`, the write helper (`write.go`), the error mapper (`errmap.go`), the fare copy (`farecopy.go`) and `order_test.go`. `TestInterceptors` now expects `not_found` from `Retrieve` instead of `unsupported`.
+- **Agent choices accepted:**
+  - A store failure after a successful supplier write gives `ambiguous_outcome`: the supplier acted, but Huginn has no record.
+  - At Book, the payment kind is checked against the base `pay.methods`, skipped when the descriptor has no `pay`.
+  - At Retrieve, only a missing `retrieve` operation is refused. `retrieve.when` is not checked.
+  - Pay and Retrieve keep the stored order's ID, Connection ID and descriptor hash, and the stored supplier reference when the adapter states none.
+  - The reconcile retrieve after a Pay timeout gets a 30-second cap when the descriptor has no read timeout.
+  - `net` joins `FromBooking` only when it is copied as true.
+- **Review findings, fixed by Opus:**
+  - **Possible double booking (critical).** Book and Pay loaded the record and ran their refusals before checking the idempotency key. A client whose first Book succeeded, but whose response was lost, could retry with the same key after the offer expired. The retry got `offer_expired` instead of the stored order, so the client might book again. The key is now checked first. Test: `TestReplayAfterOfferExpired`.
+  - **Key stuck on `order_busy`.** The agent stored `order_busy` under the key, because `Storage` had no way to free one, so a client retrying with the same key got `order_busy` for 24 hours. `Storage` gained `AbortIdempotent`, which deletes an in-progress key. Any failure before the supplier call (load, refusal, lease) now aborts the key. The SQLite store implements it, `storetest` covers it, and the helper's steps are now: begin the key, prepare, lease, run, finish, release. Test: `TestRefusalFreesKey`. D40 and architecture.md updated.
+  - **Pay refused `unknown` orders.** An order whose status the adapter could not map is now paid as if held, so the supplier decides (D42, D43). Test: `TestPayUnknownStatus`.
+  - A failed `FinishIdempotent` was dropped silently. It is now logged with `slog`. The key then answers `request_in_progress` until its TTL, which never runs a call twice.
+- **Not verified:** the new tests were not run against the agent's original code, because `write.go` was untracked and could not be stashed. The ordering bug was confirmed by reading the code.
+- **Checks:** `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green, 191 tests in 7 packages.

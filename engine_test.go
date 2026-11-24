@@ -535,10 +535,10 @@ func TestInterceptors(t *testing.T) {
 		t.Fatalf("err %v, shop calls %d", err, f.Calls(adapter.OpShop))
 	}
 
-	// Other methods go through interceptors too, and are unsupported for now.
+	// Other methods go through interceptors too.
 	log = nil
 	_, err = e.For(scope()).Retrieve(context.Background(), air.OrderRef{OrderID: "x"})
-	if !errors.Is(err, &air.Error{Code: air.CodeUnsupported}) || len(log) != 3 || log[0] != "outer>retrieve" {
+	if !errors.Is(err, &air.Error{Code: air.CodeNotFound}) || len(log) != 3 || log[0] != "outer>retrieve" {
 		t.Fatalf("err %v, log %v", err, log)
 	}
 }

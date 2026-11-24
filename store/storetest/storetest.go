@@ -266,6 +266,30 @@ func Run(t *testing.T, open func(t *testing.T) store.Storage) {
 		is(t, err, store.ErrInProgress)
 	})
 
+	sub("IdempotencyAbort", func(t *testing.T, s store.Storage) {
+		h := []byte("hash")
+		_, err := s.BeginIdempotent(ctx, "o", "k", h, time.Hour)
+		ok(t, err)
+		ok(t, s.AbortIdempotent(ctx, "o", "k"))
+		// An aborted key is new again, even with another hash.
+		stored, err := s.BeginIdempotent(ctx, "o", "k", []byte("other"), time.Hour)
+		ok(t, err)
+		if stored != nil {
+			t.Fatal("aborted key must return nil")
+		}
+		ok(t, s.FinishIdempotent(ctx, "o", "k", []byte("result")))
+		// A finished key survives an abort.
+		ok(t, s.AbortIdempotent(ctx, "o", "k"))
+		stored, err = s.BeginIdempotent(ctx, "o", "k", []byte("other"), time.Hour)
+		ok(t, err)
+		if string(stored) != "result" {
+			t.Fatalf("stored = %q", stored)
+		}
+		// Another Owner cannot abort it, and a missing key is no error.
+		ok(t, s.AbortIdempotent(ctx, "x", "k"))
+		ok(t, s.AbortIdempotent(ctx, "o", "missing"))
+	})
+
 	sub("FinishUnknownKey", func(t *testing.T, s store.Storage) {
 		is(t, s.FinishIdempotent(ctx, "o", "nope", []byte("r")), store.ErrNotFound)
 	})

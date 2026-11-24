@@ -205,3 +205,9 @@ func (s *SQLite) FinishIdempotent(ctx context.Context, owner, key string, result
 	}
 	return nil
 }
+
+// AbortIdempotent implements Storage.
+func (s *SQLite) AbortIdempotent(ctx context.Context, owner, key string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM idempotency WHERE owner=? AND key=? AND done=0`, owner, key)
+	return err
+}

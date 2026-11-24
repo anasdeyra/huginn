@@ -59,6 +59,10 @@ type Storage interface {
 	// FinishIdempotent stores the first call's result. It returns ErrNotFound
 	// if the key was never begun or has been purged.
 	FinishIdempotent(ctx context.Context, owner, key string, result []byte) error
+	// AbortIdempotent deletes a key that is still in progress, so a call that
+	// never reached the supplier can be retried with the same key (D40). A
+	// finished or missing key is left alone and gives no error.
+	AbortIdempotent(ctx context.Context, owner, key string) error
 }
 
 // OfferRecord is a stored offer.
