@@ -209,8 +209,9 @@ The order mirrors the supplier's order status when the supplier has one. When it
 
 1. Any item `issued`: **Issued**.
 2. Any item `held`: **OnHold**.
-3. All items `voided`, all `refunded` or all `cancelled`: that status.
-4. Otherwise, every item is closed with mixed outcomes: **Closed**.
+3. Any item `unknown`: **Unknown**. Huginn never guesses that an unmapped item is closed.
+4. All items `voided`, all `refunded` or all `cancelled`: that status.
+5. Otherwise, every item is closed with mixed outcomes: **Closed**. An order with no items is **Unknown**.
 
 Huginn runs no background jobs. When a hold passes its `PaymentTimeLimit`, the supplier cancels it, and Huginn sees that on the next `Retrieve`. `Pay` always goes to the supplier and is never refused on the local clock, because some suppliers allow a grace period. Callers that want reminders or automatic payment schedule them from `PaymentTimeLimit` (D43).
 

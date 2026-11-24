@@ -104,9 +104,9 @@ type Slice struct {
 }
 
 type PassengerSpec struct {
-	Ref  string // chosen by the caller, reused by Book
+	Ref  string // chosen by the caller, reused by Book. Empty: the engine assigns P1, P2… by position
 	Type string // ADT, CHD, INF or another passenger type code
-	Age  int    // required for CHD and INF
+	Age  *int   // required for CHD and INF. A pointer, because an infant's age is 0
 }
 
 type CorporateCode struct {
@@ -146,7 +146,7 @@ type PayRequest struct {
 }
 
 type Payment struct {
-	Kind string // agency_cash or card
+	Kind string // cash, card, credit or easy_pay: the pay.methods vocabulary (D62)
 	Card *Card  // opaque fields: vault tokens with a proxy, never logged or stored
 }
 
