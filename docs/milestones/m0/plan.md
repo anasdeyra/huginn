@@ -65,7 +65,7 @@ Known limits, each marked in code with a `shortcut:` comment:
 
 ## Phases
 
-One Sonnet agent per phase, in order. Each phase ends green before the next starts.
+One Sonnet agent per phase, in order, except phases 2 and 3, which ran in parallel. Each phase ends green before the next starts. Phase 5 is split in two for a review checkpoint.
 
 | # | Phase | Delivers | Depends on |
 |---|---|---|---|
@@ -73,7 +73,8 @@ One Sonnet agent per phase, in order. Each phase ends green before the next star
 | 2 | [Adapter SDK and descriptor](phases/02-adapter.md) | package `adapter` with tests | 1 |
 | 3 | [Store](phases/03-store.md) | package `store`, SQLite implementation, shared Storage test suite | 1 |
 | 4 | [Transport](phases/04-transport.md) | `internal/transport`: limiter, retries, recording, redaction, replay. The root package re-exports its hook types as aliases in phase 5 | 2 |
-| 5 | Engine | root package `huginn` with the hooks, `adapter/adaptertest`, engine tests | 1 to 4 |
+| 5a | [Engine core and search](phases/05a-engine-search.md) | root package `huginn`: `New`, options, hooks, `Scope`, Connection runtime, `Search`, interceptors, offer processors; `adapter/adaptertest` | 1 to 4 |
+| 5b | Engine order flow | `Price`, `Book`, `Pay`, `Retrieve`: idempotency, leases, error mapping, write-timeout reconcile, fare copy | 5a |
 | 6 | Benchmarks | engine overhead and XML decoding results, recorded in `benchmarks.md` | 5 |
 
 Each phase brief is written just before dispatch, after the previous phase is reviewed, and saved verbatim under `phases/`.
@@ -84,7 +85,7 @@ Each phase brief is written just before dispatch, after the previous phase is re
 2. **`adapter`.** The adapters.md example descriptor parses. Merge tests cover lists, maps, booleans, `false` removing an operation, numbers taking the min and a string mismatch failing (D63). The hash is stable across key order. An adapter that declares an operation it does not implement is refused, and so is a reserved operation (D55).
 3. **`store`.** One test suite, run against SQLite in a temp file: Owner isolation, `ErrExpired`, batch insert, descriptor no-op rewrite, lease busy and expiry, idempotency replay, `ErrKeyReused` and `ErrInProgress`, and the lazy purge.
 4. **Transport.** Retries only reads and never past the deadline. The limiter serves writes before shopping and returns `ErrRateLimited` at the deadline. Recorded copies are redacted for every rule above. A cassette recorded by the recorder replays.
-5. **Engine.** With the fake adapter: search streams offers then `done` with one coverage entry per Connection, a slow Connection times out without blocking the rest, and refusals land in coverage. Price, Book (instant and hold), Pay and Retrieve run through the store. Idempotent replays never call the adapter twice. A second write gets `order_busy`. A Book timeout gives `ambiguous_outcome`. A Pay timeout returns `ambiguous_outcome` with the retrieved order. Another Owner gets `not_found`. Expired offers give `offer_expired`. Fare fields are filled per D31.
+5. **Engine (5a and 5b).** With the fake adapter: search streams offers then `done` with one coverage entry per Connection, a slow Connection times out without blocking the rest, and refusals land in coverage. Price, Book (instant and hold), Pay and Retrieve run through the store. Idempotent replays never call the adapter twice. A second write gets `order_busy`. A Book timeout gives `ambiguous_outcome`. A Pay timeout returns `ambiguous_outcome` with the retrieved order. Another Owner gets `not_found`. Expired offers give `offer_expired`. Fare fields are filled per D31.
 6. **Benchmarks.** Results for both NDC[X] samples and for engine overhead at 400 offers per response, with p99. The XML decoding approach is decided in decisions.md, and D19 is confirmed or revised.
 
 Every phase: `gofmt` clean, `go vet ./...` clean, `go test -race ./...` green.
@@ -97,7 +98,7 @@ Every phase: `gofmt` clean, `go vet ./...` clean, `go test -race ./...` green.
 
 ## Done when
 
-- All six phases are committed on `m0` with green checks.
+- All phases are committed on `m0` with green checks.
 - Benchmarks are recorded and the XML decoding question is closed.
 - architecture.md and domain-model.md show the names M0 fixed, where they differ from the sketches.
 - The README status line says M0 is done, and the branch is ready to merge.

@@ -78,3 +78,23 @@ Both depend only on `air`, so they ran at the same time in one checkout. To keep
   - XML redaction masks the text directly inside a named element, not its children. Card numbers with spaces or dashes are not caught. Credentials are matched literally.
 - **Review:** read the limiter (dispatcher, deadline, sweep under one mutex), the retry loop (writes never retried, a limiter token per attempt, no sleep past the deadline) and the redactor. No findings.
 - **Checks:** `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green.
+
+## Phase 5a: engine core and search (2026-11-24)
+
+- **Plan change before dispatch:** phase 5 is split into 5a (engine core and search) and 5b (order flow), so the engine gets a review checkpoint halfway.
+- **Brief:** [phases/05a-engine-search.md](phases/05a-engine-search.md). Sonnet, 19 tool calls, about 6 minutes.
+- **Delivered:** root package `huginn`: `Scope`, `ConnectionRef`, hooks and aliases, `New` with eight options, `For`, the Connection runtime (descriptor cache, credentials, HTTP client, lazy idle sweep), `callContext`, interceptors, `Search` with refusals, local filters, offer processors and storage. `Price`, `Book`, `Pay` and `Retrieve` are seams for 5b, and servicing returns `unsupported`. Plus `adapter/adaptertest.Fake`. About 2,000 lines with tests.
+- **Agent choices accepted:**
+  - A refusal also emits a `connection_failed` event, so every non-ok coverage has one.
+  - `unsupported` is checked before `corporate_unsupported`.
+  - `FilteredLocally` lists only the filters the request used.
+  - An offer a processor returns with an ID the engine did not issue is dropped, because it has no stored state and cannot be booked (D49).
+  - A batch left empty by filtering stores nothing and emits no event.
+  - The runtime cache keeps one entry per Connection ID, rebuilt when the limit key, adapter or descriptor hash changes. The idle sweep runs at most once a minute.
+  - The fake's default `Book` leaves fare components empty, so the fare copy (D31) has something to fill.
+  - The descriptor cache never evicts, marked `shortcut:`.
+- **Review:** read `search.go` (fan-out, channel draining after an early stop, status mapping) and `runtime.go` (cache keys, credential drop, sweep). Concurrency is sound: the consumer drains the channel until every goroutine sends its final coverage, and `wg.Wait` runs on every exit.
+- **Review fixes by Opus:**
+  - A caller's own ref `P2` could collide with an auto-assigned `P2`. A collision now fails with `invalid_request`, with a test.
+  - The default in-memory store was never closed. `Engine.Close` now closes what `New` opened, and leaves a store passed with `WithStorage` to its owner.
+- **Checks:** `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green.
