@@ -5,7 +5,7 @@
 Open-source airline content aggregator in Go. One canonical air model over NDC and GDS channels, from search to ticketing, seats, changes and refunds.
 
 > **Status:** design phase, no code yet.
-> **Module:** `github.com/anasdeyra/huginn` (this repo is still named `odin` and will be renamed).
+> **Module:** `github.com/anasdeyra/huginn`.
 > **License:** Apache-2.0.
 
 Huginn is named after Odin's raven, which flies over the world and brings back what it sees. It is the open-source core of **Odin**, a commercial reservation platform that adds multi-product baskets, multi-tenancy, markup, webhooks and operations on top of it.
@@ -33,3 +33,4 @@ Huginn is named after Odin's raven, which flies over the world and brings back w
 | [Adapters](docs/adapters.md) | Adapter contract, capability descriptors, conformance |
 | [HTTP server](docs/http-api.md) | The standalone server's API and config |
 | [Decisions](docs/decisions.md) | Decision log and open questions |
+| [Glossary](CONTEXT.md) | Scope, Owner, Connection, access credential, point of sale |

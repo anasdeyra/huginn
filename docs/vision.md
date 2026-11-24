@@ -20,7 +20,7 @@ Huginn never holds supplier contracts. Every user brings their own credentials a
 
 | Area | Included |
 |---|---|
-| Channels | Amadeus NDC[X], Amadeus GDS, Air France-KLM NDC, British Airways / IAG NDC |
+| Channels | Air France-KLM NDC, Iberia NDC, Transavia direct API, Amadeus Edifact (GDS) |
 | Shopping | Parallel search, streamed results, dedupe across channels, live pricing |
 | Seats & ancillaries | Seat maps, bags, meals, bundles, before and after booking |
 | Booking | Instant purchase, or hold now and pay before the time limit |
@@ -38,9 +38,9 @@ Airline-initiated schedule changes come after v1. Hotel, rail, car and insurance
 | Adapters and capability descriptors | Yes | Yes, through Huginn |
 | Tenants | One | Typed tree: platform, agencies, sub-agencies, corporates |
 | Supplier credentials | Config file | Per-tenant vault with inheritance |
-| Storage | Local store for offers and orders (SQLite and/or Redis) | Postgres state plus append-only journal |
+| Storage | Local SQLite store for offers and orders | Postgres state plus append-only journal |
 | Multi-product basket and checkout | No | Yes |
-| Markup, fees, commissions | Hook only | Rule engine |
+| Markup, fees, commissions | None: supplier amounts only (D49) | Rule engine, outside Huginn |
 | Webhooks, admin UI, policy engine | No | Yes |
 
 ## Principles
@@ -50,15 +50,15 @@ Airline-initiated schedule changes come after v1. Hotel, rail, car and insurance
 3. **Degrade coverage, never the flow.** A slow or failing channel shrinks the results and says so. It never blocks a search.
 4. **Offers are immutable and expiring.** A price movement produces a new offer. Nothing is booked against an expired or cached price.
 5. **Money is exact.** Integer minor units with a currency, every supplier tax code preserved, totals that reconcile to the cent.
-6. **No ambiguous state.** A timeout on book, pay, change or cancel is reconciled by retrieving the order before anything is retried.
+6. **No silent ambiguous state.** A timeout on pay, change or cancel is reconciled by retrieving the order before anything is retried. A timeout on book is never retried: the caller gets `ambiguous_outcome` and must check with the supplier.
 7. **Card numbers are never stored or logged.**
 
 ## Milestones
 
 ```mermaid
 flowchart LR
-  M0["M0 Foundations<br/>model, adapter SDK, engine,<br/>store, recording transport"] --> M1["M1 First flow<br/>Amadeus NDC[X] sandbox<br/>search to ticket"]
+  M0["M0 Foundations<br/>model, adapter SDK, engine,<br/>store, recording transport"] --> M1["M1 First flow<br/>Air France-KLM NDC sandbox<br/>search to ticket"]
   M1 --> M2["M2 Lifecycle<br/>seats, ancillaries, hold,<br/>cancel, refund, exchange"]
-  M2 --> M3["M3 More channels<br/>Amadeus GDS, AF-KLM, BA<br/>dedupe and routing"]
+  M2 --> M3["M3 More channels<br/>Iberia, Transavia, Amadeus Edifact<br/>dedupe and routing"]
   M3 --> M4["M4 Public v0.1<br/>conformance suite, HTTP server,<br/>supplier terms cleared"]
 ```
