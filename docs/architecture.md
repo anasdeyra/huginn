@@ -40,11 +40,11 @@ flowchart TB
 ## Package layout
 
 ```text
-github.com/anasdeyra/huginn
+github.com/anasdeyra/huginn   the engine (D64): New, options, Scope, hooks, router, fan-out
 ├── air/                 canonical model + air.Client      ← the contract Odin builds on
-├── engine/              router, fan-out, dedupe, cache, hooks
-├── store/               Storage hook and its default implementations
-├── adapter/             adapter SDK: operation interfaces, descriptor schema, registry
+├── store/               Storage hook and its SQLite implementation
+├── adapter/             adapter SDK: operation interfaces, descriptor schema, merge, hash
+│   └── adaptertest/     scriptable fake adapter for tests
 ├── adapters/
 │   ├── afklm/           Air France-KLM NDC
 │   ├── iberia/          Iberia NDC
@@ -53,7 +53,8 @@ github.com/anasdeyra/huginn
 ├── conformance/         suite every adapter must pass, recorded fixtures
 ├── httpapi/             thin HTTP/JSON layer + openapi.yaml
 ├── cmd/huginn/          `huginn serve`
-└── internal/transport/  HTTP and SOAP clients, breakers, limits, recording
+├── internal/transport/  HTTP client stack: limits, read retries, breakers, recording, redaction, replay
+└── testdata/private/    recorded supplier payloads, gitignored (D65)
 ```
 
 The `air` package follows semantic versioning. Odin depends on it like any other user, so a breaking change there needs a major version.
@@ -229,10 +230,11 @@ type Merge struct {
 type Coverage struct {
 	ConnectionID string
 	Source       string // live, cache or shared
-	Status       string // ok, timeout, rate_limited, breaker_open, auth_failed, failed,
+	Status       string // ok, timeout, rate_limited, breaker_open, auth_failed, failed, unsupported,
 	                    // corporate_unsupported, corporate_invalid, corporate_rejected
 	Offers       int
 	Latency      time.Duration
+	FilteredLocally []string // filters the engine applied because the supplier does not (D58)
 }
 ```
 
@@ -325,10 +327,13 @@ Storage sits behind the `Storage` hook, so Odin replaces it with its own databas
 ```go
 // Shape settled by D45. Exact names are fixed in M0.
 type Storage interface {
-	PutOffer(ctx context.Context, rec OfferRecord) error
-	GetOffer(ctx context.Context, owner, id string) (OfferRecord, error) // ErrNotFound if missing, another Owner's, or expired
+	PutOffers(ctx context.Context, recs []OfferRecord) error // one batch per supplier response
+	GetOffer(ctx context.Context, owner, id string) (OfferRecord, error) // ErrNotFound if missing or another Owner's, ErrExpired past ExpiresAt
 	PutOrder(ctx context.Context, rec OrderRecord) error
 	GetOrder(ctx context.Context, owner, id string) (OrderRecord, error) // ErrNotFound if missing or another Owner's
+
+	// Merged descriptors by hash (D56). Writing an existing hash is a no-op.
+	PutDescriptor(ctx context.Context, hash string, body []byte) error
 
 	// Write lease (D41). ErrBusy while another lease on the record is live.
 	Lease(ctx context.Context, owner, id string, until time.Time) (release func(context.Context) error, err error)
@@ -361,9 +366,13 @@ Odin serves many agencies at once, each with its own supplier credentials. Hugin
 
 ```go
 // Sketch only.
-c := engine.For(huginn.Scope{
-	Owner:       "agency:42",
-	Connections: []huginn.ConnectionRef{{ID: "cred-881", Adapter: "amadeus-gds", LimitKey: "wsap-7"}},
+e, err := huginn.New(huginn.WithAdapter(amadeusgds.New()), huginn.WithStorage(db))
+c := e.For(huginn.Scope{
+	Owner: "agency:42",
+	Connections: []huginn.ConnectionRef{{
+		ID: "cred-881", Adapter: "amadeus-gds", LimitKey: "wsap-7",
+		Restrict: restrictYAML, // optional, narrows the descriptor (D50, D67)
+	}},
 })
 offers := c.Search(ctx, req) // c is a cheap air.Client view over the shared engine
 ```
