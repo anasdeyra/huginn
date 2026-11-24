@@ -62,3 +62,19 @@ Both depend only on `air`, so they ran at the same time in one checkout. To keep
   - Orders and leases are never purged.
 - **Review finding, for phase 5:** an offer with a zero `ExpiresAt` (supplier stated none) is purged on the next write and answers `ErrExpired` at once. The plan now sets a default expiry of 20 minutes in the engine.
 - **Checks (both phases):** `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green, 102 tests in 4 packages.
+
+## Phase 4: transport (2026-11-24)
+
+- **Brief:** [phases/04-transport.md](phases/04-transport.md). Sonnet, 6 tool calls, about 3 minutes.
+- **Plan change before dispatch:** the root package gets one owner, phase 5. Phase 4 builds only `internal/transport`, and phase 5 re-exports `Limiter`, `Priority`, `ExchangeRecorder` and `Exchange` as type aliases.
+- **Delivered:** `internal/transport`: `Op` in context, `MemoryLimiter` with two priority queues per key, the redactor, `DirRecorder` and `Replay` sharing one cassette format, and the client stack `New(Config)`. About 900 lines with tests.
+- **Agent choices accepted:**
+  - A zero `Op` is a write: never retried, high priority.
+  - A nil `Limiter` means no limiting. The engine passes one shared limiter, because a limiter per client would split a budget that Connections behind one access credential share (D26).
+  - Idle limit keys are swept inside `Take`, at most once a second, so an idle limiter holds no goroutine.
+  - A cancelled context returns `ctx.Err()`. Only a deadline gives `ErrRateLimited`.
+  - A recorder write failure is logged with `slog` and never fails the call.
+  - The request body is buffered once, so it can be recorded and resent.
+  - XML redaction masks the text directly inside a named element, not its children. Card numbers with spaces or dashes are not caught. Credentials are matched literally.
+- **Review:** read the limiter (dispatcher, deadline, sweep under one mutex), the retry loop (writes never retried, a limiter token per attempt, no sleep past the deadline) and the redactor. No findings.
+- **Checks:** `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green.

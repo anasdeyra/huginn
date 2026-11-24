@@ -70,10 +70,10 @@ One Sonnet agent per phase, in order. Each phase ends green before the next star
 | # | Phase | Delivers | Depends on |
 |---|---|---|---|
 | 1 | [`air` contract](phases/01-air.md) | `go.mod`, package `air` with tests | none |
-| 2 | Adapter SDK and descriptor | package `adapter` with tests | 1 |
-| 3 | Store | package `store`, SQLite implementation, shared Storage test suite | 1 |
-| 4 | Transport and hooks | `internal/transport`, hook types in the root package | 1 |
-| 5 | Engine | root package `huginn`, `adapter/adaptertest`, engine tests | 1 to 4 |
+| 2 | [Adapter SDK and descriptor](phases/02-adapter.md) | package `adapter` with tests | 1 |
+| 3 | [Store](phases/03-store.md) | package `store`, SQLite implementation, shared Storage test suite | 1 |
+| 4 | [Transport](phases/04-transport.md) | `internal/transport`: limiter, retries, recording, redaction, replay. The root package re-exports its hook types as aliases in phase 5 | 2 |
+| 5 | Engine | root package `huginn` with the hooks, `adapter/adaptertest`, engine tests | 1 to 4 |
 | 6 | Benchmarks | engine overhead and XML decoding results, recorded in `benchmarks.md` | 5 |
 
 Each phase brief is written just before dispatch, after the previous phase is reviewed, and saved verbatim under `phases/`.
