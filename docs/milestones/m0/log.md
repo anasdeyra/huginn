@@ -117,3 +117,36 @@ Both depend only on `air`, so they ran at the same time in one checkout. To keep
   - A failed `FinishIdempotent` was dropped silently. It is now logged with `slog`. The key then answers `request_in_progress` until its TTL, which never runs a call twice.
 - **Not verified:** the new tests were not run against the agent's original code, because `write.go` was untracked and could not be stashed. The ordering bug was confirmed by reading the code.
 - **Checks:** `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green, 191 tests in 7 packages.
+
+## Phase 6: benchmarks (2026-11-24)
+
+- **Brief:** [phases/06-benchmarks.md](phases/06-benchmarks.md). Sonnet, 14 tool calls, about 3 minutes.
+- **Delivered:** `bench_test.go` (engine overhead, at 400 and 50 offers, on a file store and in memory) and `internal/xmlbench` (typed structs for both samples, `Unmarshal` and streaming decoders, an agreement test that skips without the samples, and benchmarks with p50 and p99).
+- **Review:**
+  - Opus re-ran every benchmark, and the numbers matched the agent's within a few percent.
+  - The engine benchmark is valid: a prebuilt batch, a full `Search` per iteration, and a table that grows to 80,000 offers.
+  - The agent had not tried `RawToken`. Opus swapped it into the streaming walker, which matches only local names, so the swap is safe. The agreement test still passes, and the walker is about 20% faster, with 30 to 40% fewer allocations. The harness now uses `RawToken`.
+- **Results:** [benchmarks.md](benchmarks.md). The engine alone fits D19 (31 to 34 ms p99 at 400 offers on the file store). Decoding a 1.6 MB NDC response takes 47 ms p99 even with `RawToken`, so decoding plus engine does not fit for a large response.
+- **User decisions:**
+  - **D68.** Adapters use a streaming `encoding/xml` walker over `RawToken`. A faster parser comes after v1 (new Open row).
+  - **D19 revised.** The budget covers the engine's overhead only, at 400 offers. Decoding is measured per channel, and revisited when it passes 5% of the channel's supplier latency.
+  - **Offer storage cost.** Left as is. Revisit with the search cache in M3.
+- **Checks:** `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green in 7 packages.
+
+## Close-out (2026-11-24)
+
+- **Docs synced to the names M0 fixed:**
+  - adapters.md shows `Adapter`, `Redactor`, the sentinel errors and the state helpers.
+  - architecture.md shows `Exchange.Error`, `Storage.AbortIdempotent`, the measured budgets and D68.
+  - The README status line and the docs table point to this milestone.
+- **Decisions added in M0:**
+  - D63 to D68 are new.
+  - Clarified: D18, D40, D42, D46 and D58.
+  - Revised: D19.
+- **Known limits carried forward:**
+  - The SQLite store uses one pooled connection.
+  - The descriptor cache never evicts.
+  - Corporate codes, servicing, the shared tier, the search cache, dedupe and breakers are deferred (see the plan).
+  - An idempotency key left in progress by a crash answers `request_in_progress` for 24 hours.
+  - Each one is marked `shortcut:` in the code. `/ponytail-debt` lists them.
+- **Next:** merge `m0` into `main` (the user's call), then plan M1: the Air France-KLM NDC adapter, from search to ticket, on recorded sandbox fixtures.

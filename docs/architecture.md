@@ -450,6 +450,7 @@ type Exchange struct {
 	Request, Response       []byte
 	Started                 time.Time
 	Duration                time.Duration
+	Error                   string // transport error, when no response arrived
 }
 
 // Transport returns the RoundTripper for a Connection, for example one that
@@ -459,15 +460,16 @@ type Transport func(connectionID string) http.RoundTripper
 
 ## Performance and resilience
 
-Proposed budgets, to be confirmed by benchmarks on recorded supplier payloads in M0:
+Budgets, measured in M0 on recorded supplier payloads ([results](milestones/m0/benchmarks.md)):
 
 | Measure | Target |
 |---|---|
-| Engine overhead per supplier response, p99 | < 50 ms |
+| Engine overhead per supplier response, p99, 400 offers, decoding excluded (D19) | < 50 ms (M0: 31 to 34 ms) |
+| XML decoding | Measured per channel. `encoding/xml` streaming does about 50 MB/s (D68) |
 | First results to caller | As soon as the fastest channel answers |
 | Supplier latency | Measured and published per channel, never promised |
 
-- **Parsing is the hot path.** NDC responses are large XML documents. Benchmark streaming `encoding/xml` against alternatives early, and avoid reflection-heavy mapping.
+- **Parsing is the hot path.** NDC responses are large XML documents. Adapters use a streaming `encoding/xml` walker over `RawToken` (D68). A faster parser comes after v1.
 - **Connections are expensive.** Keep-alive pools, gzip and HTTP/2 wherever the supplier supports them.
 - **Identical searches collapse.** Singleflight and a short-TTL cache, kept within each supplier's look-to-book limits.
 - **Public prices are shared.** With both opt-ins (D30), a search at one agency can answer another agency's search for the same public fares, which saves shop calls and look-to-book.

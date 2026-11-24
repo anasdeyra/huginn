@@ -1,6 +1,6 @@
 # M0 Foundations: plan
 
-Status: in progress. Branch: `m0`. Started 2026-11-24.
+Status: done on 2026-11-24, on branch `m0`, ready to merge. Results are in [log.md](log.md) and [benchmarks.md](benchmarks.md).
 
 ## Goal
 
@@ -74,8 +74,8 @@ One Sonnet agent per phase, in order, except phases 2 and 3, which ran in parall
 | 3 | [Store](phases/03-store.md) | package `store`, SQLite implementation, shared Storage test suite | 1 |
 | 4 | [Transport](phases/04-transport.md) | `internal/transport`: limiter, retries, recording, redaction, replay. The root package re-exports its hook types as aliases in phase 5 | 2 |
 | 5a | [Engine core and search](phases/05a-engine-search.md) | root package `huginn`: `New`, options, hooks, `Scope`, Connection runtime, `Search`, interceptors, offer processors; `adapter/adaptertest` | 1 to 4 |
-| 5b | Engine order flow | `Price`, `Book`, `Pay`, `Retrieve`: idempotency, leases, error mapping, write-timeout reconcile, fare copy | 5a |
-| 6 | Benchmarks | engine overhead and XML decoding results, recorded in `benchmarks.md` | 5 |
+| 5b | [Engine order flow](phases/05b-engine-orders.md) | `Price`, `Book`, `Pay`, `Retrieve`: idempotency, leases, error mapping, write-timeout reconcile, fare copy | 5a |
+| 6 | [Benchmarks](phases/06-benchmarks.md) | engine overhead and XML decoding results, recorded in `benchmarks.md` | 5 |
 
 Each phase brief is written just before dispatch, after the previous phase is reviewed, and saved verbatim under `phases/`.
 

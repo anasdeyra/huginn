@@ -7,7 +7,19 @@ An adapter translates one supplier channel into the canonical model. Every adapt
 Each group of operations is a small Go interface. An adapter implements only what its channel supports, and its descriptor must say the same.
 
 ```go
-// Shape settled. Exact names are fixed in M0.
+// Names fixed in M0 (package adapter).
+
+// Adapter is what the engine registers (D22). Check refuses an adapter that
+// declares an operation it does not implement.
+type Adapter interface {
+	Name() string       // such as afklm-ndc
+	Descriptor() []byte // the descriptor YAML, usually from go:embed
+}
+
+// Redactor is optional: the supplier fields that recordings must mask.
+type Redactor interface {
+	Redaction() Redaction // header names, plus XML element or JSON key names
+}
 
 // Conn is everything an adapter gets about the Connection it serves.
 type Conn struct {
@@ -66,6 +78,8 @@ type Canceller interface {
 	Cancel(ctx context.Context, c Conn, order OrderState, req air.CancelRequest) (OrderState, error)
 }
 ```
+
+Adapters return `ErrAuth` when the supplier refuses the credentials, `ErrStateUnreadable` when a state blob cannot be decoded (D44), and `*air.Error` for supplier refusals and price changes (`air.CheckExpectedTotal`, D46). `EncodeState` and `DecodeState` write and check the adapter name and format version at the start of each blob.
 
 Adapters never touch `Storage`, the lease or idempotency keys. The engine loads the record, takes the lease, passes the state in, and commits the state the adapter returns. Huginn offer and order IDs are issued by the engine, so an adapter works only with supplier IDs, kept in its state.
 
