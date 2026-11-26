@@ -313,3 +313,49 @@ func TestCassetteReplay(t *testing.T) {
 		t.Fatalf("err = %v, want operation mismatch", err)
 	}
 }
+
+// TestMaskedRecordingReplays: masking changes a body's length, so a recording
+// that kept the supplier's chunk size or Content-Length could not be read back.
+func TestMaskedRecordingReplays(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "<r><Pw>hunter22</Pw>")
+		if r.URL.Path == "/chunked" {
+			w.(http.Flusher).Flush() // the length is not known yet, so the body goes chunked
+		}
+		io.WriteString(w, " tok-12345</r>")
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	rec := New(Config{
+		ConnectionID: "conn", Credentials: []string{"tok-12345"},
+		Redaction: adapter.Redaction{Fields: []string{"Pw"}}, Recorder: NewDirRecorder(dir),
+	})
+	paths := map[string]string{"search": "/chunked", "price": "/length"}
+	for _, op := range []string{"search", "price"} {
+		resp, err := do(t, rec, WithOp(context.Background(), Op{op, Shopping}), "GET", srv.URL+paths[op], "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if string(b) != "<r><Pw>hunter22</Pw> tok-12345</r>" {
+			t.Fatalf("%s: the caller got %q", op, b)
+		}
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "conn", "0001-search.res.http")); bytes.Contains(got, []byte("chunked")) {
+		t.Errorf("recording keeps the chunked framing:\n%s", got)
+	}
+
+	play := New(Config{ConnectionID: "conn", Base: NewReplay(filepath.Join(dir, "conn"))})
+	for _, op := range []string{"search", "price"} {
+		resp, err := do(t, play, WithOp(context.Background(), Op{op, Shopping}), "GET", "http://x.invalid/", "")
+		if err != nil {
+			t.Fatalf("%s: %v", op, err)
+		}
+		b, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || string(b) != "<r><Pw>***</Pw> ***</r>" {
+			t.Errorf("%s replayed %q, %v", op, b, err)
+		}
+	}
+}

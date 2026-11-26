@@ -2,12 +2,14 @@ package transport
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -124,13 +126,40 @@ func (s *stack) attempt(r *http.Request, op Op) (*http.Response, error) {
 	x.Duration = time.Since(x.Started)
 	if err != nil {
 		x.Error = err.Error()
-	} else if dump, derr := httputil.DumpResponse(resp, true); derr == nil { // restores resp.Body
-		x.Response = s.rd.redact(dump)
+	} else if dump, derr := s.dumpResponse(resp); derr == nil {
+		x.Response = dump
 	} else {
 		x.Error = derr.Error()
 	}
 	rec.Record(ctx, x)
 	return resp, err
+}
+
+// framing lists the headers dumpResponse replaces with its own Content-Length.
+var framing = map[string]bool{"Content-Length": true, "Transfer-Encoding": true, "Trailer": true}
+
+// dumpResponse returns resp's redacted wire text and restores resp.Body. It
+// masks the body before it frames it with a Content-Length, because masking
+// changes the body's length: the supplier's chunk sizes or Content-Length
+// would no longer match, and NewReplay could not read the text back.
+func (s *stack) dumpResponse(resp *http.Response) ([]byte, error) {
+	body, err := io.ReadAll(resp.Body)
+	if err != nil { // the caller still reads what arrived, then the error
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(body), resp.Body), resp.Body}
+		return nil, err
+	}
+	resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+
+	var head strings.Builder
+	fmt.Fprintf(&head, "HTTP/%d.%d %03d %s\r\n", resp.ProtoMajor, resp.ProtoMinor, resp.StatusCode,
+		strings.TrimPrefix(resp.Status, strconv.Itoa(resp.StatusCode)+" "))
+	resp.Header.WriteSubset(&head, framing)
+	masked := s.rd.redactBody(string(body))
+	return fmt.Appendf(nil, "%sContent-Length: %d\r\n\r\n%s", s.rd.redactHead(head.String()), len(masked), masked), nil
 }
 
 func retryable(resp *http.Response, err error) bool {
