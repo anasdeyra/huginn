@@ -30,19 +30,27 @@ func Zone(code string) (*time.Location, bool) {
 	return loc, ok
 }
 
-// load reads CODE<TAB>Zone/Name lines and caches each location.
-//
-// shortcut: seed table covers the M1 samples only, upgrade when the user approves a full data source (D71)
+// load reads CODE<TAB>Zone/Name lines and caches each location. Lines that
+// start with # are comments. Airports share one Location per zone: about 400
+// zones serve 7,900 airports.
 func load(src string) (map[string]*time.Location, error) {
 	m := map[string]*time.Location{}
+	byName := map[string]*time.Location{}
 	for i, line := range strings.Split(strings.TrimSpace(src), "\n") {
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
 		code, name, ok := strings.Cut(line, "\t")
 		if !ok || code == "" || name == "" {
 			return nil, fmt.Errorf("airport: zones.tsv line %d: want CODE<TAB>Zone/Name", i+1)
 		}
-		loc, err := time.LoadLocation(name)
-		if err != nil {
-			return nil, fmt.Errorf("airport: zones.tsv line %d: %w", i+1, err)
+		loc, ok := byName[name]
+		if !ok {
+			var err error
+			if loc, err = time.LoadLocation(name); err != nil {
+				return nil, fmt.Errorf("airport: zones.tsv line %d: %w", i+1, err)
+			}
+			byName[name] = loc
 		}
 		m[code] = loc
 	}
