@@ -1,5 +1,5 @@
 // Package afklm is the Air France-KLM NDC adapter: IATA NDC 18.2 over SOAP,
-// one POST per operation (M1). This phase implements search.
+// one POST per operation (M1). It implements search, price, book on hold and retrieve.
 package afklm
 
 import (
@@ -39,8 +39,8 @@ func (*Adapter) Redaction() adapter.Redaction {
 	}
 }
 
-// Price is a stub: phase 2 implements it. The engine never calls it, because
-// the descriptor does not declare price yet.
-func (*Adapter) Price(context.Context, adapter.Conn, adapter.OfferState) (adapter.OfferState, error) {
-	return adapter.OfferState{}, &air.Error{Code: air.CodeUnsupported, Detail: "price is not implemented yet"}
+// Pay is a stub: phase 3 implements it. The engine never calls it, because
+// the descriptor does not declare pay yet.
+func (*Adapter) Pay(context.Context, adapter.Conn, adapter.OrderState, air.PayRequest) (adapter.OrderState, error) {
+	return adapter.OrderState{}, &air.Error{Code: air.CodeUnsupported, Detail: "pay is not implemented yet"}
 }

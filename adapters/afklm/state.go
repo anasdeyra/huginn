@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/anasdeyra/huginn/adapter"
+	"github.com/anasdeyra/huginn/air"
 )
 
 // stateVersion is the format version of the state blobs (D44).
@@ -29,20 +30,44 @@ type statePax struct {
 	PTC string `json:"ptc"`
 }
 
-func encodeOfferState(s offerState) []byte {
-	b, _ := json.Marshal(s) // plain strings and slices cannot fail
+// orderState is what Pay and Retrieve need to act on an order later.
+type orderState struct {
+	OrderID    string          `json:"order_id"`
+	Owner      string          `json:"owner"`
+	Passengers []orderStatePax `json:"passengers"`
+	Items      []string        `json:"items"` // AF-KLM order item IDs, in order
+	Total      air.Money       `json:"total"`
+}
+
+type orderStatePax struct {
+	Ref   string `json:"ref"`
+	PTC   string `json:"ptc"`
+	PaxID string `json:"pax_id"` // NDC passenger ID
+}
+
+func encodeState(v any) []byte {
+	b, _ := json.Marshal(v) // plain strings, slices and Money cannot fail
 	return adapter.EncodeState(Name, stateVersion, b)
 }
 
-// decodeOfferState wraps adapter.ErrStateUnreadable for any blob it cannot read (D44).
-func decodeOfferState(blob []byte) (offerState, error) {
-	var s offerState
+// decodeState wraps adapter.ErrStateUnreadable for any blob it cannot read (D44).
+func decodeState[T any](blob []byte) (T, error) {
+	var s T
 	payload, err := adapter.DecodeState(blob, Name, stateVersion)
 	if err != nil {
 		return s, err
 	}
 	if err := json.Unmarshal(payload, &s); err != nil {
-		return offerState{}, fmt.Errorf("%w: %v", adapter.ErrStateUnreadable, err)
+		var zero T
+		return zero, fmt.Errorf("%w: %v", adapter.ErrStateUnreadable, err)
 	}
 	return s, nil
 }
+
+func encodeOfferState(s offerState) []byte { return encodeState(s) }
+
+func decodeOfferState(blob []byte) (offerState, error) { return decodeState[offerState](blob) }
+
+func encodeOrderState(s orderState) []byte { return encodeState(s) }
+
+func decodeOrderState(blob []byte) (orderState, error) { return decodeState[orderState](blob) }

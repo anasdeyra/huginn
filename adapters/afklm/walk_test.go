@@ -21,7 +21,7 @@ func TestWalkWrappers(t *testing.T) {
 			if err != nil || f != nil {
 				t.Fatal(f, err)
 			}
-			if len(d.Pax) != 1 || d.Pax[0] != (ndcPax{"PAX1", "ADT"}) {
+			if len(d.Pax) != 1 || d.Pax[0] != (ndcPax{ID: "PAX1", PTC: "ADT"}) {
 				t.Fatalf("pax %+v", d.Pax)
 			}
 		})

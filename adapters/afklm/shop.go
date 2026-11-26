@@ -3,7 +3,6 @@ package afklm
 import (
 	"context"
 	"iter"
-	"strconv"
 
 	"github.com/anasdeyra/huginn/adapter"
 	"github.com/anasdeyra/huginn/air"
@@ -51,7 +50,7 @@ func newShopRequest(req air.SearchRequest) shopRequest {
 		r.FlightCriteria.OriginDestCriteria = append(r.FlightCriteria.OriginDestCriteria, od)
 	}
 	for i, p := range req.Passengers {
-		r.Paxs.Pax = append(r.Paxs.Pax, requestPax{PaxID: "PAX" + strconv.Itoa(i+1), PTC: p.Type})
+		r.Paxs.Pax = append(r.Paxs.Pax, requestPax{PaxID: paxID(i), PTC: p.Type})
 	}
 	return r
 }

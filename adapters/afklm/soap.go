@@ -119,7 +119,7 @@ type ora struct{ AirlineDesigCode string }
 
 type travelAgency struct {
 	AgencyID         string
-	ContactInfoRefID string `xml:",omitempty"` // OrderCreate only (phase 2)
+	ContactInfoRefID string `xml:",omitempty"` // OrderCreate only
 	IATANumber       string
 	Name             string
 	PseudoCityID     string
@@ -171,6 +171,9 @@ func newEnvelope(s settings, svc service, recipients []string, request any, now 
 	}
 	b.Party.Sender.TravelAgency = travelAgency{
 		AgencyID: s.iataNumber, IATANumber: s.iataNumber, Name: s.agencyName, PseudoCityID: s.pseudoCity,
+	}
+	if svc == svcOrderCreate { // the request's ContactInfoList carries the agency contact
+		b.Party.Sender.TravelAgency.ContactInfoRefID = agencyContactID
 	}
 	b.PayloadAttributes.CorrelationID, b.PayloadAttributes.VersionNumber = id, "18.2"
 	e.Body.RQ = b

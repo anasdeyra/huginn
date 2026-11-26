@@ -34,6 +34,7 @@ const (
 type mapper struct {
 	doc        *ndcDoc
 	passengers []air.PassengerSpec
+	paxRefs    map[string]string // NDC passenger ID to ref
 	segs       map[string]*ndcSegment
 	journeys   map[string]*ndcJourney
 	classes    map[string]*ndcPriceClass
@@ -44,13 +45,7 @@ type mapper struct {
 // blobs. Offers it cannot map are dropped and counted: one slog.Warn per
 // response, with the Connection ID and the counts, nothing else.
 func mapOffers(connID string, doc *ndcDoc, passengers []air.PassengerSpec) []adapter.OfferState {
-	m := &mapper{
-		doc: doc, passengers: passengers,
-		segs:     index(doc.Segments, func(s ndcSegment) string { return s.ID }),
-		journeys: index(doc.Journeys, func(j ndcJourney) string { return j.ID }),
-		classes:  index(doc.PriceClasses, func(p ndcPriceClass) string { return p.ID }),
-		bags:     index(doc.Bags, func(b ndcBag) string { return b.ID }),
-	}
+	m := newMapper(doc, passengers)
 	var out []adapter.OfferState
 	drops := map[string]int{}
 	for i := range doc.Offers {
@@ -71,6 +66,22 @@ func mapOffers(connID string, doc *ndcDoc, passengers []air.PassengerSpec) []ada
 	return out
 }
 
+// newMapper indexes a decoded response. NDC passenger IDs are PAX1, PAX2… by
+// the position of passengers in the search; an order replaces paxRefs.
+func newMapper(doc *ndcDoc, passengers []air.PassengerSpec) *mapper {
+	m := &mapper{
+		doc: doc, passengers: passengers, paxRefs: map[string]string{},
+		segs:     index(doc.Segments, func(s ndcSegment) string { return s.ID }),
+		journeys: index(doc.Journeys, func(j ndcJourney) string { return j.ID }),
+		classes:  index(doc.PriceClasses, func(p ndcPriceClass) string { return p.ID }),
+		bags:     index(doc.Bags, func(b ndcBag) string { return b.ID }),
+	}
+	for i, p := range passengers {
+		m.paxRefs[paxID(i)] = p.Ref
+	}
+	return m
+}
+
 func index[T any](s []T, id func(T) string) map[string]*T {
 	m := make(map[string]*T, len(s))
 	for i := range s {
@@ -79,14 +90,10 @@ func index[T any](s []T, id func(T) string) map[string]*T {
 	return m
 }
 
-// paxRef maps an NDC passenger ID to the search's passenger ref by position:
-// PAX2 is the second passenger.
+// paxRef maps an NDC passenger ID to the caller's passenger ref.
 func (m *mapper) paxRef(id string) (string, bool) {
-	n, err := strconv.Atoi(strings.TrimPrefix(id, "PAX"))
-	if err != nil || !strings.HasPrefix(id, "PAX") || n < 1 || n > len(m.passengers) {
-		return "", false
-	}
-	return m.passengers[n-1].Ref, true
+	ref, ok := m.paxRefs[id]
+	return ref, ok
 }
 
 // offerCtx is what one offer's items need to refer back to its journeys.
@@ -94,6 +101,40 @@ type offerCtx struct {
 	segRef    map[string]string      // NDC segment ID to S ref
 	seg       map[string]*ndcSegment // S ref to NDC segment
 	journeyOf map[string]string      // S ref to NDC journey ID
+}
+
+// journeysOf builds one journey per OriginDest, in list order, from the
+// journey pick chooses among the ones the OriginDest lists. Segments are
+// numbered S1, S2… across journeys, so offers and orders agree (D31). The
+// reason is empty on success.
+func (m *mapper) journeysOf(pick func(ndcOriginDest) string) (*offerCtx, []air.Journey, string) {
+	oc := &offerCtx{segRef: map[string]string{}, seg: map[string]*ndcSegment{}, journeyOf: map[string]string{}}
+	var out []air.Journey
+	n := 0
+	for _, od := range m.doc.OriginDests {
+		jid := pick(od)
+		j := m.journeys[jid]
+		if j == nil || len(j.SegRefs) == 0 {
+			return nil, nil, dropNoJourney
+		}
+		var jny air.Journey
+		for _, sid := range j.SegRefs {
+			ns := m.segs[sid]
+			if ns == nil {
+				return nil, nil, dropUnknownSegment
+			}
+			n++
+			ref := "S" + strconv.Itoa(n)
+			seg, reason := mapSegment(ns, ref)
+			if reason != "" {
+				return nil, nil, reason
+			}
+			jny.Segments = append(jny.Segments, seg)
+			oc.segRef[sid], oc.seg[ref], oc.journeyOf[ref] = ref, ns, jid
+		}
+		out = append(out, jny)
+	}
+	return oc, out, ""
 }
 
 func (m *mapper) offer(o *ndcOffer) (adapter.OfferState, string) {
@@ -114,38 +155,18 @@ func (m *mapper) offer(o *ndcOffer) (adapter.OfferState, string) {
 		return adapter.OfferState{}, dropNoItems
 	}
 
-	oc := &offerCtx{segRef: map[string]string{}, seg: map[string]*ndcSegment{}, journeyOf: map[string]string{}}
-	var out air.Offer
-	n := 0
-	for _, od := range m.doc.OriginDests {
-		var jid string
+	oc, journeys, reason := m.journeysOf(func(od ndcOriginDest) string {
 		for _, jc := range o.Classes {
 			if slices.Contains(od.JourneyRefs, jc.Journey) {
-				jid = jc.Journey
-				break
+				return jc.Journey
 			}
 		}
-		j := m.journeys[jid]
-		if j == nil || len(j.SegRefs) == 0 {
-			return adapter.OfferState{}, dropNoJourney
-		}
-		var jny air.Journey
-		for _, sid := range j.SegRefs {
-			ns := m.segs[sid]
-			if ns == nil {
-				return adapter.OfferState{}, dropUnknownSegment
-			}
-			n++
-			ref := "S" + strconv.Itoa(n)
-			seg, reason := mapSegment(ns, ref)
-			if reason != "" {
-				return adapter.OfferState{}, reason
-			}
-			jny.Segments = append(jny.Segments, seg)
-			oc.segRef[sid], oc.seg[ref], oc.journeyOf[ref] = ref, ns, jid
-		}
-		out.Journeys = append(out.Journeys, jny)
+		return ""
+	})
+	if reason != "" {
+		return adapter.OfferState{}, reason
 	}
+	out := air.Offer{Journeys: journeys}
 
 	st := offerState{OfferID: o.ID, Owner: o.Owner}
 	for _, p := range m.passengers {
@@ -173,6 +194,9 @@ func (m *mapper) offer(o *ndcOffer) (adapter.OfferState, string) {
 			sum = s
 		}
 		fares, reason := m.fares(o, it, oc, refs)
+		if reason == "" && len(fares) == 0 {
+			reason = dropBadFare
+		}
 		if reason != "" {
 			return adapter.OfferState{}, reason
 		}
@@ -246,7 +270,8 @@ func mapPrice(p ndcPrice) (air.Price, bool) {
 // fares builds one air.FareComponent per fragment of the item's FareDetail
 // that has a PriceClassRefID. A FareDetail lists fragments: one with only
 // FareTypeCode, one per fare component with its price class and segments, one
-// per segment with its FareRule. No price class fragment drops the offer.
+// per segment with its FareRule. An offer with no price class fragment is
+// dropped by the caller; an order item may have none (D31 copies them).
 func (m *mapper) fares(o *ndcOffer, it *ndcItem, oc *offerCtx, paxRefs []string) ([]air.FareComponent, string) {
 	code := it.PriceType
 	for _, f := range it.Frags {
@@ -288,9 +313,6 @@ func (m *mapper) fares(o *ndcOffer, it *ndcItem, oc *offerCtx, paxRefs []string)
 		}
 		fc.Inclusions = m.inclusions(o, oc, fc.SegmentRefs, paxRefs)
 		fares = append(fares, fc)
-	}
-	if len(fares) == 0 {
-		return nil, dropBadFare
 	}
 	return fares, ""
 }

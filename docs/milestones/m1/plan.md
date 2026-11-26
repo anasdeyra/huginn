@@ -1,6 +1,6 @@
 # M1 First flow: plan
 
-Status: planned on 2026-11-24, on branch `m1`. Phases 1 and 2 are ready to dispatch. Phase 4 waits for the user's go-ahead on sandbox side effects (see "Open items").
+Status: planned on 2026-11-24, on branch `m1`. Phases 1 and 2 are committed, and phase 3 is ready to dispatch. Phase 4 waits for the user's go-ahead on sandbox side effects (see "Open items").
 
 ## Goal
 
@@ -72,9 +72,9 @@ Facts read from the portal samples in `testdata/private/afklm/portal/` (D65), th
 - **State blobs** (`adapter.EncodeState`, version 1, JSON). Offer: offer ID, owner code, offer items with their NDC passenger IDs, passengers (ref and type code). Order: order ID, owner code, passengers (ref, type code, NDC ID), AF-KLM order item IDs, order total.
 - **Mapping.** Fare components are built from the `PriceClassRefID` fragments. Fare basis comes from the fragment, else from the price class. Fare family code and name are both the price class name, because AF-KLM states no code. Cabin comes from the price class cabin name. Booking class is the segments' `RBDCode` when all of them agree. Penalties: `NAV` is not allowed, a stated amount is allowed with that fee, anything else is allowed with no fee stated. Checked and carry-on bags with at least one piece become inclusions. One bag entry may list several journeys, so an inclusion covers the component's segments on the journeys the entry lists. Conditions come from the first `FareRule` fragment that overlaps the component's segments and holds a `Penalty`. Taxes follow D72.
 - **Errors.** HTTP 401 or 403 is `adapter.ErrAuth`. A SOAP fault with a 4xx status is `supplier_rejected`. A SOAP fault with a 5xx status, and NDC errors 254 and 900 (provider timeouts), are plain errors, so a read gives `supplier_unavailable` and a write gives `ambiguous_outcome` (D18). NDC errors 293, 375 and 490 (offer gone) give `offer_expired`. Any other NDC error is `supplier_rejected` with the supplier's code and text.
-- **Status mapping.** Order and item `K` held, `T` issued, `X` cancelled, anything else, `SB` included, unknown (D42). Pay returns `supplier_rejected` when a `PaymentStatusCode` is `FAILED`.
+- **Status mapping.** Order `K` on hold and `T` issued. Item `K` held, `T` issued and `X` cancelled. Anything else, `SB` included, is unknown (D42). Coupon `I` is open only in the issuance response; elsewhere it means irregular operations and is unknown. Pay returns `supplier_rejected` when a `PaymentStatusCode` is `FAILED`.
 - **Price guard (D46).** Pay compares `ExpectedTotal` with the order total stored at Book or the last Retrieve, before the OrderChange is sent. A hold Book moves no money, so it does not check.
-- **Descriptor** after phase 3: `shop` (trip types one way, return, multi-city; passenger types ADT, CHD, YTH, YCD), `price`, `book` (`hold: true`, `payment: separate`), `pay` (`methods: [cash]`, `settlement: [bsp]`, `ticket_stock: airline`), `retrieve`. Content: fare families, fare types `[published]`, conditions, `penalty_amounts: stated`. Limits: stateless, `timeout_ms` read 25000 and write 45000, just above AF-KLM's own gateway timeouts so the supplier answers before Huginn gives up.
+- **Descriptor** after phase 3: `shop` (trip types one way, return, multi-city; passenger types ADT, CHD, YTH, YCD), `price`, `book` (`hold: true`, `payment: separate`), `pay` (`methods: [cash]`, `settlement: [bsp]`, `ticket_stock: airline`, `when: [held]`), `retrieve`. Content: fare families, fare types `[published]`, conditions, `penalty_amounts: stated`. Limits: stateless, `timeout_ms` read 25000 and write 45000, just above AF-KLM's own gateway timeouts so the supplier answers before Huginn gives up.
 - **Recipient.** Shop sends ORA `AF` and `KL` in one request, as the JS integration does. Price, Book, Pay and Retrieve send the offer's or order's owner. Phase 4 confirms the two-ORA search.
 - **Fixtures.** Tests read `testdata/private/afklm/portal/` and skip when a file is missing. A test transport serves the sample response for each `SOAPAction` and keeps the requests for assertions.
 - **Secrets.** Tests use made-up credential values. The live test reads real ones from environment variables and never prints them.
@@ -83,11 +83,12 @@ Facts read from the portal samples in `testdata/private/afklm/portal/` (D65), th
 
 Each one is marked in code with a `shortcut:` comment.
 
-- Book without `Hold` is refused.
+- Book without `Hold` is refused, and so is Book with services.
 - Offers with a mandatory service item are dropped. Upsell offers from OfferPrice are ignored.
 - Fare type codes other than `70J` give `unknown`.
 - The airport table covers only the seed airports.
 - Pay's price guard uses the stored order total, not a fresh retrieve.
+- An order item whose price carries a card surcharge fails the call, because `air.Price` has no surcharge.
 - A rebuilt order state (D44) maps NDC passengers to refs by name and type code, and takes the owner code from the order ID's first two letters.
 - The two-ORA search and the service paths are unverified until phase 4.
 
@@ -121,7 +122,7 @@ Every phase: `gofmt -l .` prints nothing, `go vet ./...` is clean, `go test -rac
 ## Process
 
 - **Roles.** Opus plans, writes the briefs, reviews and keeps the docs. Sonnet writes the code and its godoc. Agents never edit `docs/`. They report any deviation, and Opus decides and records it.
-- **Briefs.** Phases 1 and 2 are final. Phases 3 and 4 are drafts, refined after the review of the phase before them, and saved verbatim before dispatch.
+- **Briefs.** Phases 1 to 3 are final. Phase 4 is a draft, refined after the phase 3 review and saved verbatim before dispatch.
 - **Review.** After each phase Opus runs the checks, reads the diff, fixes small findings itself or sends a follow-up, records the outcome in [log.md](log.md) and commits the phase on `m1`. One commit per phase.
 - **Decisions.** A choice that is hard to reverse, surprising and a real trade-off goes into decisions.md. Anything smaller goes into this plan or the log.
 
