@@ -1,0 +1,15 @@
+adapter: afklm-ndc
+schema: 1
+operations:
+  shop:
+    trip_types: [one_way, return, multi_city]
+    passenger_types: [ADT, CHD, YTH, YCD]
+content:
+  fare_families: true
+  fare_types: [published]
+  conditions:
+    offer: [penalties, no_show, baggage]
+  penalty_amounts: stated
+limits:
+  sessions: stateless
+  timeout_ms: {read: 25000, write: 45000}
