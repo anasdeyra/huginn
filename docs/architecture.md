@@ -54,6 +54,7 @@ github.com/anasdeyra/huginn   the engine (D64): New, options, Scope, hooks, rout
 ├── httpapi/             thin HTTP/JSON layer + openapi.yaml
 ├── cmd/huginn/          `huginn serve`
 ├── internal/transport/  HTTP client stack: limits, read retries, breakers, recording, redaction, replay
+├── internal/airport/    IATA airport code to IANA time zone (D71)
 └── testdata/private/    recorded supplier payloads, gitignored (D65)
 ```
 
@@ -447,7 +448,7 @@ type ExchangeRecorder interface {
 
 type Exchange struct {
 	ConnectionID, Operation string
-	Request, Response       []byte
+	Request, Response       []byte // redacted wire text. Response is framed by its redacted length, so it replays
 	Started                 time.Time
 	Duration                time.Duration
 	Error                   string // transport error, when no response arrived
@@ -465,7 +466,7 @@ Budgets, measured in M0 on recorded supplier payloads ([results](milestones/m0/b
 | Measure | Target |
 |---|---|
 | Engine overhead per supplier response, p99, 400 offers, decoding excluded (D19) | < 50 ms (M0: 31 to 34 ms) |
-| XML decoding | Measured per channel. `encoding/xml` streaming does about 50 MB/s (D68) |
+| XML decoding | Measured per channel. `encoding/xml` streaming does about 50 MB/s (D68). Air France-KLM, with mapping: about 62 MB/s, 0.2% of a live search (D19, [M1](milestones/m1/benchmarks.md)) |
 | First results to caller | As soon as the fastest channel answers |
 | Supplier latency | Measured and published per channel, never promised |
 

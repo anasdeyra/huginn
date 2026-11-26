@@ -127,19 +127,80 @@ The user scrapped the first M1 draft and asked for a fresh plan. Opus re-derived
 - **Checks:** `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green, 280 tests and subtests in 10 packages, none skipped in `adapters/afklm`.
 - **Commit:** `feat(afklm): add pay and full flow` on `m1`.
 
-## Phase 4: sandbox run
+## Phase 4: sandbox run (2026-11-26)
 
-- **Brief:** [phases/04-sandbox.md](phases/04-sandbox.md).
-- **User go-ahead:**
-- **Live runs:**
+- **Brief:** [phases/04-sandbox.md](phases/04-sandbox.md). Sonnet, one run.
+- **User decisions:**
+  - **Side effects.** Each live run may create one sandbox order and issue one ticket with BSP cash, at most five runs, and nothing cancels them in M1.
+  - **Agency identity.** Real sandbox agency values from the user's environment, with a made-up agency email and phone. None of them is in the repo.
+  - **Certificate.** The user converted the sandbox certificate to PEM outside the repo. No agent read it or its passphrase.
+  - **Airport table.** The user approved the MIT-licensed `mwgg/Airports` dataset (D71).
+  - **Instant Book.** Accepted as refused in M1. M2 decides (decisions.md, Open).
+- **Delivered:**
+  - `live_test.go`: `TestLiveSandbox` with mutual TLS through `huginn.WithTransport` (D70), the five-run cap counted by run directory, a fresh `run-<UTC time>` recording directory, a log of each exchange's operation, size and duration, one 3-minute context, and a redaction check over every recorded file. `TestSandboxReplay` replays the newest run that reached Pay through `huginn.New`, in the normal suite.
+  - `paths_internal_test.go`: `TestServicePaths` compares the service table with `AFKLM_PATH_*` values and names only the operation.
+  - One search request per airline. The `shortcut:` marks on the service paths and the two-ORA search are gone.
+  - `internal/airport`: the full table, 7,917 airports from `mwgg/Airports`, with its licence beside it and an attribution header that the loader skips.
+- **Live runs:** 2 of the 5 allowed, both on 2026-11-26. Three remain.
+  - Run 1: AirShopping with ORAs AF and KL in one request got HTTP 400, SOAP fault `soap:Client` "Content validation error". No order.
+  - Run 2: search, price, hold, cash pay and retrieve passed through `huginn.New`. AF returned 44 offers and none was dropped. KL refused the agency with NDC error 72G. One order was issued with one ticket, and its coupon is open.
 - **Sandbox differences from the samples:**
-- **Redaction check:**
-- **Checks:**
-- **Commit:**
+  - **Two ORAs in one AirShopping are rejected.** Shop now sends one request per airline (D73).
+  - **KL refuses this sandbox agency.** NDC error 72G, "Invalid point of sale option": the agency has no KL point of sale. AF's offers still arrive (D73).
+  - **Chunked responses.** Every 200 came as HTTP/1.1 with `Transfer-Encoding: chunked`, even with HTTP/2 allowed. This exposed the recorder defect below.
+  - **Prefixed body elements.** The body sits in a full `S:` envelope with `ns2:`, `ns3:` or `ns5:` prefixes. The walker matches local names, so decoding was unaffected. The replay helper `unexpired` was not (below).
+  - **Contacts come back in another form.** OrderRetrieve upper-cases the passenger email and returns the agency phone without its `+`.
+  - **Error text is repeated.** The 72G error states the same text as `DescText` and `StatusText`.
+  - **No operating flight number in OrderCreate and OrderChange responses.** OrderRetrieve has it. The adapter maps what each response says.
+  - **The hold lapses at the next midnight UTC**, about 16 hours after Book.
+  - **No change needed** for the service paths (all five operations answered), header and element order, NDC version 18.2, and fare type `70J`, the only code seen.
+- **Review:**
+  - Opus re-derived run 2 from the raw XML. The cheapest AF offer is 71.30 EUR: base 28.00 plus one empty-code tax line of 43.30 (D72). OfferPrice itemises it as YR 3.00, FR 5.21, FR 13.15, O4 7.40 and QX 14.54, which add up to 43.30, with booking class `G`, the Basic fare family and `70J` published. CDG 06:55 and AMS 08:20 are local times placed at +01:00 for January. Offer expiry is UTC, 30 minutes after the search.
+  - Orders: Book is order `K` (on hold) with item `K` (held) and the stated UTC time limit. Pay is order `T` (issued) with three `SUCCESSFUL` payment statuses and coupon `I` read as open in the issuance response. Retrieve is order `T` with coupon `O` (open) and one 13-digit ticket.
+  - **Latency per operation in run 2:** AF search 1.8 s for 136 KB, price 1.7 s for 17 KB, book 8 s for 28 KB, pay 8.8 s for 12 KB, retrieve 4 s for 12 KB. All are well inside AF-KLM's gateway timeouts and the descriptor's limits.
+  - **D19.** The live 136 KB search decodes and maps in 2.9 ms p50 (5.4 ms p99), 0.2% of its 1.8 s. D19 holds for AF-KLM and D68 stands. See [benchmarks.md](benchmarks.md).
+- **Review findings, fixed by Opus:**
+  - **Recordings did not replay (engine fix).** The M0 recorder masked a response after `httputil.DumpResponse` had framed it. Masking shortens the body, so every masked response kept a wrong chunk size or `Content-Length`, chunked or not. The executor worked around it in the test. The recorder now masks the body first, then frames it with the `Content-Length` of the masked body and drops chunking. Test: `TestMaskedRecordingReplays`, which failed before the fix. This is the only engine change M1 needed.
+  - **The workaround stays for run 2 only.** Run 2 was recorded before the fix, and removing `unchunked` would mean editing the private recording or spending a live run. It is now marked `shortcut:` and is a no-op on newer recordings.
+  - **`TestSandboxReplay` would have failed from 08:51 UTC on the day of the run.** `unexpired` matched only an unprefixed `<OfferExpirationDateTime>`, so it left the sandbox's `ns3:` expiry alone, and the engine would drop every offer once the recorded 30 minutes passed. The pattern now allows a prefix.
+  - **One airline's failure hid the other, and a lasting refusal failed every search.** Shop ran AF then KL and returned at the first error, so an AF error meant KL was never asked. KL's 72G turned every search's coverage `failed` while AF offers streamed. Shop now sends both requests at the same time, and fails only when no airline gave an offer. An airline that fails beside one that gave offers is logged (D73, `shortcut:` for the missing per-airline coverage). Sequential calls also added the two latencies, and two 20 s gateway timeouts exceed the 25 s read limit. Tests: `TestShopOneAirlineRefused`, and `TestShopRequest` no longer depends on request order.
+  - **The agency phone was recorded unmasked, and the check missed it.** OrderRetrieve returns the agency phone without its `+`, which the exact-value credential mask does not match. The value was made up for the sandbox, so no real data was exposed. The adapter's redaction now masks every `EmailAddressText` and `PhoneNumber`, which also keeps passenger contacts out of recordings. The live check also looks for each value in upper and lower case and for the phone's digits alone.
+  - **The airport table cost 41 ms and 30 MB on first use.** Each of the 7,917 rows loaded its own copy of its zone. Rows now share one location per zone (380 zones): 6 ms and 2 MB. Test: `TestZoneShared`.
+  - **Repeated error text.** An NDC error whose status text equals its description no longer prints it twice.
+- **Checked, no change:**
+  - Mutual TLS follows D70: the test loads the PEM pair, requires TLS 1.2 or later, tries HTTP/2 and pools connections. A load error names no path, and the adapter never sees the certificate.
+  - The cap counts `run-*` directories before any call and fails at five. The live test logs only statuses, counts, totals and timings.
+  - The recordings stay in the gitignored `testdata/private/afklm/sandbox/`. They mask the user, password, party ID, IATA number, pseudo city, agency name and email, and `EnrollmentStatusText`. The committed files hold no credential, path, order ID or ticket number. The only contact values in them are the made-up passenger's, at `example.com`.
+  - The airport table is sorted, has no duplicate code, and every zone loads. The 20 seed airports kept their zones. The MIT licence sits beside the table, its header names the source, and the README credits it.
+- **Checks:** `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green with `AFKLM_LIVE` unset, 287 tests and subtests in 10 packages. Only `TestLiveSandbox` and `TestServicePaths` skip, by design. `TestSandboxReplay` passes.
+- **Commits:** `feat(airport): add full time-zone table`, `fix(transport): redact before chunked framing` and `feat(afklm): add sandbox run and close M1` on `m1`.
 
-## Close-out
+## Close-out (2026-11-26)
 
 - **Docs synced:**
-- **Decisions added in M1:** D69 to D72.
+  - adapters.md has the `afklm-ndc` section: the real descriptor, Connection settings, the per-airline search, hold-only Book, cash-only Pay, dropped mandatory-service offers, fare type `70J`, statuses, error mapping, redaction and servicing gaps.
+  - architecture.md lists `internal/airport`, the recorder's framing and AF-KLM's decoding rate.
+  - domain-model.md's time and tax invariants cite D71 and D72.
+  - benchmarks.md has the live latency per operation and the D19 outcome.
+  - The plan's status, recipient line, known limits and open items reflect what phase 4 settled.
+  - The README status line says M1 is done and credits the airport data.
+- **Decisions added in M1:**
+  - D69 to D73 are new. D73 is the per-airline search.
+  - D19 is checked for AF-KLM: decoding stays inside 5%.
+  - D70 is confirmed on the sandbox, and D71 now names the approved data source.
+  - Open rows updated: NDC schema version (AF-KLM is 18.2) and fare types (the sandbox also showed only `70J`). None is fully answered.
+- **Engine changes M1 proved necessary:** one. The recorder masks a response before framing it, so recordings replay.
 - **Known limits carried forward:**
+  - Instant Book and Book with services are refused.
+  - Offers with a mandatory service item are dropped, and OfferPrice upsells are ignored.
+  - Only fare type `70J` maps. Card surcharges fail the call.
+  - Pay's price guard uses the stored total.
+  - A rebuilt order state maps passengers by name and type code.
+  - NDC errors map the same for every operation (phase 3 follow-up).
+  - A search that loses one airline reads `ok` (D73).
+  - `unchunked` stays until a live run re-records.
+  - Each one is marked `shortcut:` in the code. `/ponytail-debt` lists them.
 - **Next:**
+  - The user merges `m1` into `main`.
+  - The user decides whether to ask AF-KLM to give the sandbox agency a KL point of sale. With it, one more live run (3 remain) would prove a KL search and re-record run 2 with the fixed recorder, so `unchunked` can go.
+  - Plan M2: servicing, services and mandatory service items, instant Book, and NDC errors per operation.

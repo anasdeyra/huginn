@@ -1,6 +1,6 @@
 # M1 First flow: plan
 
-Status: planned on 2026-11-24, on branch `m1`. Phases 1 to 3 are committed. Phase 4 waits for the user's go-ahead on sandbox side effects (see "Open items").
+Status: done on 2026-11-26, on branch `m1`, ready to merge. Planned on 2026-11-24. All four phases are committed. Outcomes and differences from this plan are in [log.md](log.md).
 
 ## Goal
 
@@ -29,7 +29,7 @@ Facts read from the portal samples in `testdata/private/afklm/portal/` (D65), th
 
 | Piece | What M1 builds |
 |---|---|
-| `internal/airport` | Airport to IANA time zone table (D71), seeded with the airports of the samples |
+| `internal/airport` | Airport to IANA time zone table (D71), seeded with the airports of the samples, then the full `mwgg/Airports` table in phase 4 |
 | `adapters/afklm` | The adapter `afklm-ndc`: descriptor, Connection settings, SOAP envelope and header, the call helper with fault and error mapping, response walker, offer and order decoding, state blobs, redaction list. Operations: `Shop`, `Price`, `Book` (hold only), `Pay` (agency cash), `Retrieve` |
 | Fixture replay | Tests per operation against the portal samples, plus search to ticket through `huginn.New`. They skip when the samples are missing (D65) |
 | Benchmarks | Decoding time of AF-KLM shopping responses, recorded in `benchmarks.md` (D19) |
@@ -48,7 +48,6 @@ Facts read from the portal samples in `testdata/private/afklm/portal/` (D65), th
 | Infants (`INF`): they must be linked to an adult at OrderCreate | M2 |
 | Servicing: seats, ancillaries, reshop, cancel, passenger update, order history | M2 |
 | The booking reference (PNR) beside the NDC order ID (decisions.md, Open) | When `air` gains a field |
-| The full airport table (D71). The seed covers the samples and the sandbox routes | When the user approves a data source |
 | Search cache, shared price tier, dedupe, breakers | M3 |
 | HTTP server, config file, conformance suite | M4 |
 
@@ -75,7 +74,7 @@ Facts read from the portal samples in `testdata/private/afklm/portal/` (D65), th
 - **Status mapping.** Order `K` on hold and `T` issued. Item `K` held, `T` issued and `X` cancelled. Anything else, `SB` included, is unknown (D42). Coupon `I` is open only in the issuance response; elsewhere it means irregular operations and is unknown. AF-KLM states a `PaymentStatusCode` per order, item and ticket. Pay returns `supplier_rejected` only when statuses are `FAILED` and none is `SUCCESSFUL`. `PENDING`, `FAILED` beside `SUCCESSFUL`, and an order still `K` after issuance give `ambiguous_outcome`, so the engine retrieves the order (D18).
 - **Price guard (D46).** Pay compares `ExpectedTotal` with the order total stored at Book or the last Retrieve, before the OrderChange is sent. A hold Book moves no money, so it does not check. When Pay must rebuild an unreadable state, it compares with the retrieved total and refuses an order that AF-KLM no longer holds.
 - **Descriptor** after phase 3: `shop` (trip types one way, return, multi-city; passenger types ADT, CHD, YTH, YCD), `price`, `book` (`hold: true`, `payment: separate`), `pay` (`methods: [cash]`, `settlement: [bsp]`, `ticket_stock: airline`, `when: [held]`), `retrieve`. Content: fare families, fare types `[published]`, conditions, `penalty_amounts: stated`. Limits: stateless, `timeout_ms` read 25000 and write 45000, just above AF-KLM's own gateway timeouts so the supplier answers before Huginn gives up.
-- **Recipient.** Shop sends ORA `AF` and `KL` in one request, as the JS integration does. Price, Book, Pay and Retrieve send the offer's or order's owner. Phase 4 confirms the two-ORA search.
+- **Recipient.** Shop sends one request per airline, `AF` and `KL`, at the same time, and fails only when no airline gave an offer (D73). The plan first sent both ORAs in one request, as the JS integration does, but the sandbox rejects that. Price, Book, Pay and Retrieve send the offer's or order's owner.
 - **Fixtures.** Tests read `testdata/private/afklm/portal/` and skip when a file is missing. A test transport serves the sample response for each `SOAPAction` and keeps the requests for assertions.
 - **Secrets.** Tests use made-up credential values. The live test reads real ones from environment variables and never prints them.
 
@@ -86,11 +85,11 @@ Each one is marked in code with a `shortcut:` comment.
 - Book without `Hold` is refused, and so is Book with services.
 - Offers with a mandatory service item are dropped. Upsell offers from OfferPrice are ignored.
 - Fare type codes other than `70J` give `unknown`.
-- The airport table covers only the seed airports.
+- A search that loses one airline reads `ok`, because `air.Coverage` has no per-airline status (D73).
+- NDC error codes map the same for every operation.
 - Pay's price guard uses the stored order total, not a fresh retrieve.
 - An order item whose price carries a card surcharge fails the call, because `air.Price` has no surcharge.
 - A rebuilt order state (D44) maps NDC passengers to refs by name and type code, and takes the owner code from the order ID's first two letters.
-- The two-ORA search and the service paths are unverified until phase 4.
 
 ## Phases
 
@@ -128,6 +127,8 @@ Every phase: `gofmt -l .` prints nothing, `go vet ./...` is clean, `go test -rac
 
 ## Open items
 
+All answered on 2026-11-26: the user allowed at most five live runs (1), gave the sandbox agency values with a made-up agency email and phone (2), converted the certificate to PEM (3), approved `mwgg/Airports` (4) and accepted that M1 refuses instant Book (5).
+
 For the user:
 
 1. **Sandbox side effects (before phase 4).** A live run creates a sandbox order and issues a sandbox ticket with BSP cash. M1 has no cancel. Recommended: allow one run per change to the adapter, on AF-operated flights at least 30 days out, and leave the sandbox orders as they are, unless AF-KLM asks for cleanup.
@@ -136,10 +137,10 @@ For the user:
 4. **Airport time zone data (D71).** Recommended: approve one permissively licensed source, such as the MIT-licensed `mwgg/Airports` dataset, and a one-time download that turns it into the embedded table with attribution. Until then, an offer at an airport outside the seed is dropped.
 5. **Instant Book.** Recommended: accept that M1 refuses it, and decide in M2 whether the engine runs an instant Book as hold then pay (decisions.md, Open).
 
-For later phases:
+For later phases (settled in phase 4):
 
-- Confirm the service paths and the two-ORA search in phase 4.
-- Settle D19 for AF-KLM with phase 4's live latency per response size. Phase 3 measured decoding ([benchmarks.md](benchmarks.md)): 8 ms p50 for a one-way response, inside 5% of the 0.53 s average, but 30 and 72 ms for the 1.9 and 4.7 MB samples.
+- The service paths are right. The two-ORA search is rejected, so Shop sends one request per airline (D73).
+- D19 holds for AF-KLM: the live 136 KB search decodes in 2.9 ms of its 1.8 s ([benchmarks.md](benchmarks.md)).
 
 ## Done when
 

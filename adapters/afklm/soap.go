@@ -19,7 +19,7 @@ const ndcNS = "http://www.iata.org/IATA/2015/00/2018.2/"
 // namespace is the body element's namespace.
 func (s service) namespace() string { return ndcNS + s.body }
 
-// shortcut: paths unverified against the live sandbox, confirmed in M1 phase 4
+// The paths match the user's working setup (TestServicePaths).
 var (
 	svcAirShopping   = service{"/W001448/V02", "http://www.af-klm.com/services/passenger/ProvideAirShopping/airShopping", "IATA_AirShoppingRQ"}
 	svcOfferPrice    = service{"/W002083/V01", "http://www.af-klm.com/services/passenger/OfferPrice/offerPrice", "IATA_OfferPriceRQ"}

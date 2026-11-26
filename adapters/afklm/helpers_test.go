@@ -88,6 +88,10 @@ func (f *fakeTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	defer f.mu.Unlock()
 	f.reqs = append(f.reqs, recorded{r.URL.Path, r.Header.Clone(), body})
 	q := f.queue[action]
+	if len(q) == 0 && action == actionShopping {
+		// Shop sends one request per airline. Tests queue one response; the other airline has no flights.
+		q = []reply{{200, []byte(`<IATA_AirShoppingRS/>`)}}
+	}
 	if len(q) == 0 {
 		return nil, fmt.Errorf("fakeTransport: nothing queued for %q", action)
 	}

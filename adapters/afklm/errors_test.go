@@ -110,3 +110,24 @@ func TestMissingCredential(t *testing.T) {
 		t.Error("error leaks a value")
 	}
 }
+
+// TestShopOneAirlineRefused: AF's offers arrive and the search succeeds when
+// KL refuses the agency (NDC error 72G, seen in the sandbox). With no offer
+// at all, the refusal is the search's error.
+func TestShopOneAirlineRefused(t *testing.T) {
+	refused := []byte(ndcErr("72G"))
+	rt := newTransport().
+		serve(actionShopping, 200, readSample(t, oneWay, "1_AirShoppingRS.xml")).
+		serve(actionShopping, 200, refused)
+	offers, err := shop(rt, search("ADT", "ADT"))
+	if len(offers) == 0 || err != nil || len(rt.reqs) != 2 {
+		t.Errorf("%d offers, %d requests, err %v", len(offers), len(rt.reqs), err)
+	}
+
+	rt = newTransport().serve(actionShopping, 200, refused).serve(actionShopping, 200, refused)
+	offers, err = shop(rt, search("ADT"))
+	var ae *air.Error
+	if len(offers) != 0 || !errors.As(err, &ae) || ae.Code != air.CodeSupplierRejected || ae.SupplierCode != "72G" {
+		t.Errorf("both refused: %d offers, err %v", len(offers), err)
+	}
+}

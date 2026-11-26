@@ -76,6 +76,8 @@ func faultError(f *soapFault, status int) error {
 
 // mapNDCError maps the first NDC Error of a 200 response, or returns nil when
 // there is none. Every operation's decoder uses it.
+//
+// shortcut: codes map the same for every operation (375 on OrderChange means the agency does not own the order, not an expired offer), upgrade to per-operation maps with M2 servicing
 func mapNDCError(errs []ndcError) error {
 	if len(errs) == 0 {
 		return nil
@@ -88,7 +90,7 @@ func mapNDCError(errs []ndcError) error {
 		return &air.Error{Code: air.CodeOfferExpired, SupplierCode: e.Code, SupplierText: e.Text}
 	}
 	text := e.Text
-	if e.Status != "" {
+	if e.Status != "" && e.Status != e.Text { // AF-KLM often repeats the text as the status
 		text += " (" + e.Status + ")"
 	}
 	return &air.Error{Code: air.CodeSupplierRejected, SupplierCode: e.Code, SupplierText: text}

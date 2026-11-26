@@ -2,6 +2,7 @@ package afklm_test
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,8 +32,16 @@ func TestShopRequest(t *testing.T) {
 	if _, err := shop(rt, search("ADT", "ADT")); err != nil {
 		t.Fatal(err)
 	}
-	if len(rt.reqs) != 1 {
+	// One request per airline, sent at the same time: AF-KLM rejects two ORAs in one request.
+	if len(rt.reqs) != 2 {
 		t.Fatalf("%d requests", len(rt.reqs))
+	}
+	var oras []string
+	for _, r := range rt.reqs {
+		oras = append(oras, values(t, r.body)[rq+"/Party/Recipient/ORA/AirlineDesigCode"]...)
+	}
+	if slices.Sort(oras); !reflect.DeepEqual(oras, []string{"AF", "KL"}) {
+		t.Errorf("recipients %v, want one request each for AF and KL", oras)
 	}
 	r := rt.reqs[0]
 	if r.path != "/W001448/V02" {
@@ -79,9 +88,6 @@ func TestShopRequest(t *testing.T) {
 	p := rq + "/Party/"
 	one(p+"Participant/EnabledSystem/Name", "TESTPARTY")
 	one(p+"Participant/EnabledSystem/SystemID", "TESTPARTY")
-	if got := v[p+"Recipient/ORA/AirlineDesigCode"]; !reflect.DeepEqual(got, []string{"AF", "KL"}) {
-		t.Errorf("recipients %v", got)
-	}
 	one(p+"Sender/TravelAgency/AgencyID", "12345678")
 	one(p+"Sender/TravelAgency/IATANumber", "12345678")
 	one(p+"Sender/TravelAgency/Name", "Test Agency")

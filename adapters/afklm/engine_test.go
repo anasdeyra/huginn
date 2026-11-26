@@ -69,12 +69,14 @@ func TestSearchThroughEngine(t *testing.T) {
 
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
-	if len(rec.xs) != 1 {
+	if len(rec.xs) != 2 { // one request per airline
 		t.Fatalf("%d exchanges recorded", len(rec.xs))
 	}
-	for _, secret := range []string{"test-password", "test-user", "TESTPARTY"} {
-		if bytes.Contains(rec.xs[0].Request, []byte(secret)) {
-			t.Errorf("recorded request contains %q", secret)
+	for _, x := range rec.xs {
+		for _, secret := range []string{"test-password", "test-user", "TESTPARTY"} {
+			if bytes.Contains(x.Request, []byte(secret)) {
+				t.Errorf("recorded request contains %q", secret)
+			}
 		}
 	}
 }
@@ -310,11 +312,11 @@ func TestPayTransportFailureThroughEngine(t *testing.T) {
 	}
 }
 
-var expiry = regexp.MustCompile(`<OfferExpirationDateTime>[^<]*`)
+var expiry = regexp.MustCompile(`(<(?:\w+:)?OfferExpirationDateTime>)[^<]*`) // the sandbox prefixes it
 
 // unexpired moves the samples' 2024 offer expiry ahead, so the engine keeps the offers.
 func unexpired(body []byte) []byte {
-	return expiry.ReplaceAll(body, []byte("<OfferExpirationDateTime>"+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)))
+	return expiry.ReplaceAll(body, []byte("${1}"+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)))
 }
 
 func mustDate(t *testing.T, s string) air.Date {
