@@ -1,13 +1,11 @@
 // Package afklm is the Air France-KLM NDC adapter: IATA NDC 18.2 over SOAP,
-// one POST per operation (M1). It implements search, price, book on hold and retrieve.
+// one POST per operation (M1). It implements search, price, book on hold, pay (agency cash) and retrieve.
 package afklm
 
 import (
-	"context"
 	_ "embed"
 
 	"github.com/anasdeyra/huginn/adapter"
-	"github.com/anasdeyra/huginn/air"
 )
 
 // Name is the adapter's name. It prefixes every state blob (D44) and equals
@@ -37,10 +35,4 @@ func (*Adapter) Redaction() adapter.Redaction {
 	return adapter.Redaction{
 		Fields: []string{"Password", "CardNumber", "SeriesCode", "EnrollmentStatusText", "IdentityDocID"},
 	}
-}
-
-// Pay is a stub: phase 3 implements it. The engine never calls it, because
-// the descriptor does not declare pay yet.
-func (*Adapter) Pay(context.Context, adapter.Conn, adapter.OrderState, air.PayRequest) (adapter.OrderState, error) {
-	return adapter.OrderState{}, &air.Error{Code: air.CodeUnsupported, Detail: "pay is not implemented yet"}
 }

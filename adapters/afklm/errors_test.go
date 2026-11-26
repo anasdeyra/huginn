@@ -103,7 +103,7 @@ func TestMissingCredential(t *testing.T) {
 	for _, e := range afklm.New().Shop(t.Context(), cn, search("ADT")) {
 		err = e
 	}
-	if err == nil || err.Error() != `afklm: connection "afklm": credential field "user" is missing` {
+	if err == nil || err.Error() != `supplier_unavailable: afklm: connection "afklm": credential field "user" is missing` {
 		t.Fatalf("got %v", err)
 	}
 	if strings.Contains(err.Error(), "test-password") {

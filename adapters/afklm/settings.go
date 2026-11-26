@@ -1,6 +1,10 @@
 package afklm
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/anasdeyra/huginn/air"
+)
 
 // settings are one Connection's parameters, read from Conn.Credentials. The
 // non-secret ones ride in the same map because ConnectionRef carries none (D67).
@@ -18,6 +22,8 @@ type settings struct {
 }
 
 // parseSettings fails with the missing key and the Connection ID, never a value.
+// The error is supplier_unavailable, so a write that never reached AF-KLM does
+// not read as an ambiguous outcome (D18).
 func parseSettings(connID string, cred map[string]string) (settings, error) {
 	var s settings
 	for _, f := range []struct {
@@ -29,7 +35,7 @@ func parseSettings(connID string, cred map[string]string) (settings, error) {
 		{"agency_name", &s.agencyName}, {"agency_email", &s.agencyEmail}, {"agency_phone", &s.agencyPhone},
 	} {
 		if *f.dst = cred[f.key]; *f.dst == "" {
-			return settings{}, fmt.Errorf("afklm: connection %q: credential field %q is missing", connID, f.key)
+			return settings{}, &air.Error{Code: air.CodeSupplierUnavailable, Detail: fmt.Sprintf("afklm: connection %q: credential field %q is missing", connID, f.key)}
 		}
 	}
 	s.aggregatorID, s.aggregatorName = cred["aggregator_id"], cred["aggregator_name"]

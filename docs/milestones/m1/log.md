@@ -92,15 +92,40 @@ The user scrapped the first M1 draft and asked for a fresh plan. Opus re-derived
 - **Checks:** `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green, 261 tests and subtests in 10 packages.
 - **Commit:** `feat(afklm): add price, book and retrieve` on `m1`.
 
-## Phase 3: pay and the full flow
+## Phase 3: pay and the full flow (2026-11-26)
 
-- **Brief:** [phases/03-pay-flow.md](phases/03-pay-flow.md).
+- **Brief:** [phases/03-pay-flow.md](phases/03-pay-flow.md). Sonnet, one run.
 - **Delivered:**
-- **Engine changes M1 proved necessary:** none yet.
-- **Benchmarks:**
-- **Review findings:**
-- **Checks:**
-- **Commit:**
+  - Descriptor: `pay` (`methods: [cash]`, `settlement: [bsp]`, `ticket_stock: airline`, `when: [held]`). The `Pay` stub and its test are gone.
+  - `Pay` in `pay.go`: the cash-only guard, settings, the order state (rebuilt through `Retrieve` when unreadable, D44), the price guard (D46), then one OrderChange with the stored total and AF-KLM order item IDs, decoded with the shared OrderView decoder and mapped with `mapOrder(doc, refs, true)`. An `SB` order comes back `unknown` with one warning log.
+  - Tests: the issuance request and result on One Way, Instant Payment, Differ Payment and BSP Cash; refusals and payment statuses; `SB`; the unreadable state; search to ticket through `huginn.New` on three flows; a Pay that fails in transport through the engine. `BenchmarkDecodeAirShopping` on three samples.
+- **Engine changes M1 proved necessary:** none. Search, price, hold, pay and retrieve run through `huginn.New` with no engine change.
+- **Benchmarks:** [benchmarks.md](benchmarks.md). Decoding and mapping run at about 62 MB/s: 8 ms p50 for the 520 KB one-way response, 30 ms for 1.9 MB, 72 ms for 4.7 MB. The one-way response is inside 5% of AF-KLM's 0.53 s average AirShopping latency, and the two large ones are not. D68 stands. D19 is settled for AF-KLM at close-out, with phase 4's live latency per response size.
+- **Review:**
+  - Opus re-derived the four issuance exchanges from the raw XML. Amounts 256.88, 203.18, 495.54 and 87.87 equal each OrderCreate total and its item sum. Order item IDs, owners and ticket numbers match the brief. Coupons per ticket: one on One Way, Instant Payment and BSP Cash, three on Differ Payment, all `I` in the issuance response.
+  - `PaymentStatusCode` sits only in the root `PaymentInfo` of all 34 OrderView samples that carry one, which is where the decoder reads it. One Way's issuance response has three, for the payment, the order and the item. AF-KLM's statuses deck says a status is given per order, item and ticket, `PENDING` means started or unknown, and `SB` returns no error.
+  - Mutation check: ten single-line breaks of `Pay` each fail a test. They cover the amount off by one cent, a dropped item, no price guard, no cash guard, the issuance flag off, no `FAILED` check, `FAILED` winning over `PENDING`, a held order reported paid, no stale-status check, and a failed pre-pay retrieve reported as ambiguous.
+- **Review findings, fixed by Opus:**
+  - **A partial or unclear payment read as a clean refusal.** `FAILED` was checked before `PENDING`, and any `FAILED` gave `supplier_rejected`, which tells a caller it may pay again. Since statuses come per order, item and ticket, `PENDING` anywhere, or `FAILED` beside `SUCCESSFUL`, now gives `ambiguous_outcome`, so the engine retrieves the order (D18). Only statuses that are all `FAILED` give `supplier_rejected`.
+  - **A held order was reported paid.** An issuance response whose order was still `K`, with no failed status, returned the held order with no error. It now gives `ambiguous_outcome`.
+  - **A stale stored status could send a payment.** When Pay rebuilds an unreadable state, the retrieved order may already be issued. Pay now refuses an order AF-KLM no longer holds (anything but `on_hold` or `unknown`) with `unsupported`, as the engine refuses an issued order, and sends nothing.
+  - **Errors before any request read as ambiguous on writes.** A missing Connection setting, and a second state decode failing after the rebuild, were plain errors, which the engine reports as `ambiguous_outcome` on a write. `parseSettings` now returns `supplier_unavailable`, the code reads already gave, and the rebuild path maps both failures the same way. This also fixes Book.
+  - **Tests could miss regressions.** The `<Cash>` element was unchecked, because the request comparison reads text only. Instant Payment and BSP Cash did not check their coupon count. Nothing asserted that a write is attempted once, that an idempotent replay sends nothing, or that recordings of Pay mask the agency email and phone. Each is now asserted, the last two through the engine.
+  - Book and Pay build the agency contact with one helper, `agencyContact`.
+- **Checked, no change:**
+  - Order of Pay: nothing is sent before the cash guard, the settings, the state and the price guard pass. The only call before the OrderChange is the D44 retrieve of an unreadable state.
+  - `Cash struct{}` marshals to `<Cash></Cash>`, the same XML as the sample's `<Cash/>`.
+  - Hold expiry: Pay does not check `PaymentTimeLimit`, per D43. AF-KLM's error table answers a cancelled order with NDC error 129 and a support-status order with 376, on OrderChange too. Both map to `supplier_rejected`, so nothing reads as ambiguous.
+  - The engine reconciles both a transport failure and an adapter `ambiguous_outcome`, and a replay with the same key returns the stored order and error with no call (D40).
+  - No error or log carries a credential or passenger data. The `SB` warning logs only the Connection ID and the NDC order ID.
+  - The benchmark builds its passenger specs once outside the timer, silences and restores `slog`, and reports p50 and p99 the way `internal/xmlbench` does.
+  - Every `shortcut:` the plan lists for this phase is in the code.
+- **Follow-ups:**
+  - NDC errors 293 and 375 map to `offer_expired` for every operation (phase 1). AF-KLM's error table also uses them on OrderChange and OrderRetrieve, where 375 means the agency does not own the order. The code is wrong there but never ambiguous. Map NDC errors per operation in M2, with servicing.
+  - D19 for AF-KLM waits on phase 4's live latency.
+- **Phase 4 brief:** refined from the code. It names the real hooks (`huginn.WithTransport`, `huginn.WithRecorder`, `transport.NewDirRecorder`, `transport.NewReplay`), the credential keys, a hard cap of five live runs counted by run directory, a fresh recording directory per run, `unexpired` for the replay, an internal test for the service paths, and per-exchange size and duration logs for D19.
+- **Checks:** `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green, 280 tests and subtests in 10 packages, none skipped in `adapters/afklm`.
+- **Commit:** `feat(afklm): add pay and full flow` on `m1`.
 
 ## Phase 4: sandbox run
 

@@ -29,6 +29,16 @@ type contactInfo struct {
 	Phone         *struct{ PhoneNumber string }      `xml:",omitempty"`
 }
 
+// agencyContact is the agency's ContactInfo, sent by OrderCreate and the
+// issuance OrderChange.
+func agencyContact(s settings) contactInfo {
+	return contactInfo{
+		ContactInfoID: agencyContactID,
+		EmailAddress:  &struct{ EmailAddressText string }{s.agencyEmail},
+		Phone:         &struct{ PhoneNumber string }{s.agencyPhone},
+	}
+}
+
 type createPax struct {
 	ContactInfoRefID string `xml:",omitempty"`
 	Individual       struct {
@@ -68,10 +78,7 @@ func newCreateRequest(s settings, st offerState, req air.BookRequest) (createReq
 
 	var r createRequest
 	r.CreateOrder.SelectedOffer = newSelectedOffer(st, "NOT_USED")
-	agency := contactInfo{ContactInfoID: agencyContactID}
-	agency.EmailAddress = &struct{ EmailAddressText string }{s.agencyEmail}
-	agency.Phone = &struct{ PhoneNumber string }{s.agencyPhone}
-	r.DataLists.ContactInfoList.ContactInfo = []contactInfo{agency}
+	r.DataLists.ContactInfoList.ContactInfo = []contactInfo{agencyContact(s)}
 
 	for i, sp := range st.Passengers {
 		p := byRef[sp.Ref]

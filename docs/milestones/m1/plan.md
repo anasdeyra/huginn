@@ -1,6 +1,6 @@
 # M1 First flow: plan
 
-Status: planned on 2026-11-24, on branch `m1`. Phases 1 and 2 are committed, and phase 3 is ready to dispatch. Phase 4 waits for the user's go-ahead on sandbox side effects (see "Open items").
+Status: planned on 2026-11-24, on branch `m1`. Phases 1 to 3 are committed. Phase 4 waits for the user's go-ahead on sandbox side effects (see "Open items").
 
 ## Goal
 
@@ -71,9 +71,9 @@ Facts read from the portal samples in `testdata/private/afklm/portal/` (D65), th
 - **References.** NDC passenger IDs are `PAX1`, `PAX2`… by search position, mapped to the engine's passenger refs in the state blob. Segment refs are `S1`, `S2`… by position: journeys in `OriginDestList` order, segments in journey order. Offers and orders number segments the same way, so the fare copy (D31) matches. An order item's ID is `I` plus 12 hex characters of the SHA-256 of AF-KLM's order item ID: stable across Retrieve and rebuildable (D44).
 - **State blobs** (`adapter.EncodeState`, version 1, JSON). Offer: offer ID, owner code, offer items with their NDC passenger IDs, passengers (ref and type code). Order: order ID, owner code, passengers (ref, type code, NDC ID), AF-KLM order item IDs, order total.
 - **Mapping.** Fare components are built from the `PriceClassRefID` fragments. Fare basis comes from the fragment, else from the price class. Fare family code and name are both the price class name, because AF-KLM states no code. Cabin comes from the price class cabin name. Booking class is the segments' `RBDCode` when all of them agree. Penalties: `NAV` is not allowed, a stated amount is allowed with that fee, anything else is allowed with no fee stated. Checked and carry-on bags with at least one piece become inclusions. One bag entry may list several journeys, so an inclusion covers the component's segments on the journeys the entry lists. Conditions come from the first `FareRule` fragment that overlaps the component's segments and holds a `Penalty`. Taxes follow D72.
-- **Errors.** HTTP 401 or 403 is `adapter.ErrAuth`. A SOAP fault with a 4xx status is `supplier_rejected`. A SOAP fault with a 5xx status, and NDC errors 254 and 900 (provider timeouts), are plain errors, so a read gives `supplier_unavailable` and a write gives `ambiguous_outcome` (D18). NDC errors 293, 375 and 490 (offer gone) give `offer_expired`. Any other NDC error is `supplier_rejected` with the supplier's code and text.
-- **Status mapping.** Order `K` on hold and `T` issued. Item `K` held, `T` issued and `X` cancelled. Anything else, `SB` included, is unknown (D42). Coupon `I` is open only in the issuance response; elsewhere it means irregular operations and is unknown. Pay returns `supplier_rejected` when a `PaymentStatusCode` is `FAILED`.
-- **Price guard (D46).** Pay compares `ExpectedTotal` with the order total stored at Book or the last Retrieve, before the OrderChange is sent. A hold Book moves no money, so it does not check.
+- **Errors.** HTTP 401 or 403 is `adapter.ErrAuth`. A SOAP fault with a 4xx status is `supplier_rejected`. A SOAP fault with a 5xx status, and NDC errors 254 and 900 (provider timeouts), are plain errors, so a read gives `supplier_unavailable` and a write gives `ambiguous_outcome` (D18). NDC errors 293, 375 and 490 (offer gone) give `offer_expired`. Any other NDC error is `supplier_rejected` with the supplier's code and text. A missing Connection setting is `supplier_unavailable`, so a write that never reached AF-KLM does not read as `ambiguous_outcome`.
+- **Status mapping.** Order `K` on hold and `T` issued. Item `K` held, `T` issued and `X` cancelled. Anything else, `SB` included, is unknown (D42). Coupon `I` is open only in the issuance response; elsewhere it means irregular operations and is unknown. AF-KLM states a `PaymentStatusCode` per order, item and ticket. Pay returns `supplier_rejected` only when statuses are `FAILED` and none is `SUCCESSFUL`. `PENDING`, `FAILED` beside `SUCCESSFUL`, and an order still `K` after issuance give `ambiguous_outcome`, so the engine retrieves the order (D18).
+- **Price guard (D46).** Pay compares `ExpectedTotal` with the order total stored at Book or the last Retrieve, before the OrderChange is sent. A hold Book moves no money, so it does not check. When Pay must rebuild an unreadable state, it compares with the retrieved total and refuses an order that AF-KLM no longer holds.
 - **Descriptor** after phase 3: `shop` (trip types one way, return, multi-city; passenger types ADT, CHD, YTH, YCD), `price`, `book` (`hold: true`, `payment: separate`), `pay` (`methods: [cash]`, `settlement: [bsp]`, `ticket_stock: airline`, `when: [held]`), `retrieve`. Content: fare families, fare types `[published]`, conditions, `penalty_amounts: stated`. Limits: stateless, `timeout_ms` read 25000 and write 45000, just above AF-KLM's own gateway timeouts so the supplier answers before Huginn gives up.
 - **Recipient.** Shop sends ORA `AF` and `KL` in one request, as the JS integration does. Price, Book, Pay and Retrieve send the offer's or order's owner. Phase 4 confirms the two-ORA search.
 - **Fixtures.** Tests read `testdata/private/afklm/portal/` and skip when a file is missing. A test transport serves the sample response for each `SOAPAction` and keeps the requests for assertions.
@@ -139,7 +139,7 @@ For the user:
 For later phases:
 
 - Confirm the service paths and the two-ORA search in phase 4.
-- Measure AF-KLM decoding against D19's 5% rule in phase 3: 5% of the 0.53 s average AirShopping latency is about 26 ms.
+- Settle D19 for AF-KLM with phase 4's live latency per response size. Phase 3 measured decoding ([benchmarks.md](benchmarks.md)): 8 ms p50 for a one-way response, inside 5% of the 0.53 s average, but 30 and 72 ms for the 1.9 and 4.7 MB samples.
 
 ## Done when
 

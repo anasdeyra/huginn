@@ -499,11 +499,3 @@ func TestRetrieveRebuild(t *testing.T) {
 		t.Errorf("err %v, %d requests", err, len(rt.reqs))
 	}
 }
-
-func TestPayStub(t *testing.T) {
-	_, err := afklm.New().Pay(t.Context(), conn(newTransport()), adapter.OrderState{}, air.PayRequest{})
-	var ae *air.Error
-	if !errors.As(err, &ae) || ae.Code != air.CodeUnsupported {
-		t.Errorf("err %v", err)
-	}
-}
