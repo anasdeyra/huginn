@@ -1,0 +1,24 @@
+adapter: afklm-ndc
+schema: 1
+operations:
+  shop:
+    trip_types: [one_way, return, multi_city]
+    passenger_types: [ADT, CHD, YTH, YCD]
+  price: {}
+  book: {hold: true, payment: separate}
+  pay:
+    methods: [cash]
+    settlement: [bsp]
+    ticket_stock: airline
+    when: [held]
+  retrieve: {}
+content:
+  fare_families: true
+  fare_types: [published]
+  conditions:
+    offer: [penalties, no_show, baggage]
+    order: [penalties, no_show]
+  penalty_amounts: stated
+limits:
+  sessions: stateless
+  timeout_ms: {read: 25000, write: 45000}

@@ -18,7 +18,8 @@ import (
 )
 
 // Exchange is one HTTP attempt as recorded. Request and Response hold the
-// redacted HTTP/1.1 wire text (httputil dumps, bodies included).
+// redacted HTTP/1.1 wire text, bodies included. Response is framed by the
+// Content-Length of its redacted body, never chunked, so it replays.
 type Exchange struct {
 	ConnectionID, Operation string
 	Request, Response       []byte
