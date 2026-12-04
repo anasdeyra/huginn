@@ -58,8 +58,8 @@ jobs:
             if sudo grep -q 'Initialization Sequence Completed' "$d/log"; then exit 0; fi
             sleep 1
           done
+          # The log names the VPN server, and logs of this public repo are public.
           echo "::error::VPN did not connect within 30 s"
-          sudo tail -n 20 "$d/log"
           exit 1
 
       - name: Write the client certificate
