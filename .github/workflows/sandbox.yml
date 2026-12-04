@@ -1,0 +1,98 @@
+# Live AF-KLM sandbox run (D74). Every run creates one sandbox order and issues
+# one sandbox ticket, so it runs only on demand, after approval.
+#
+# Setup, once: create the Environment "afklm-sandbox" (Settings > Environments),
+# add a required reviewer, limit deployment branches to main, and add these
+# Environment secrets (never repository secrets):
+#   OVPN_CONFIG               the .ovpn file, with its certificates inline
+#   OVPN_USER, OVPN_PASSWORD  only if the VPN asks for a user and password
+#   AFKLM_CERT_B64            client certificate PEM, base64 (base64 -w0 cert.pem)
+#   AFKLM_KEY_B64             client key PEM, base64 (base64 -w0 key.pem)
+#   AFKLM_ENDPOINT, AFKLM_USER, AFKLM_PASSWORD, AFKLM_PARTY_ID,
+#   AFKLM_IATA_NUMBER, AFKLM_PSEUDO_CITY, AFKLM_AGENCY_NAME,
+#   AFKLM_AGENCY_EMAIL, AFKLM_AGENCY_PHONE,
+#   AFKLM_AGGREGATOR_ID, AFKLM_AGGREGATOR_NAME (optional)
+name: Sandbox
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: afklm-sandbox
+  cancel-in-progress: false
+
+jobs:
+  afklm:
+    runs-on: ubuntu-latest
+    environment: afklm-sandbox
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+
+      - name: Connect the VPN
+        env:
+          OVPN_CONFIG: ${{ secrets.OVPN_CONFIG }}
+          OVPN_USER: ${{ secrets.OVPN_USER }}
+          OVPN_PASSWORD: ${{ secrets.OVPN_PASSWORD }}
+        run: |
+          sudo apt-get install -y -qq openvpn >/dev/null
+          umask 077
+          d="$RUNNER_TEMP/ovpn"
+          mkdir "$d"
+          printf '%s\n' "$OVPN_CONFIG" > "$d/client.ovpn"
+          auth=()
+          if [ -n "$OVPN_USER" ]; then
+            printf '%s\n%s\n' "$OVPN_USER" "$OVPN_PASSWORD" > "$d/auth"
+            auth=(--auth-user-pass "$d/auth")
+          fi
+          sudo openvpn --config "$d/client.ovpn" "${auth[@]}" --daemon --writepid "$d/pid" --log "$d/log"
+          for _ in $(seq 30); do
+            if sudo grep -q 'Initialization Sequence Completed' "$d/log"; then exit 0; fi
+            sleep 1
+          done
+          echo "::error::VPN did not connect within 30 s"
+          sudo tail -n 20 "$d/log"
+          exit 1
+
+      - name: Write the client certificate
+        env:
+          CERT: ${{ secrets.AFKLM_CERT_B64 }}
+          KEY: ${{ secrets.AFKLM_KEY_B64 }}
+        run: |
+          umask 077
+          printf '%s' "$CERT" | base64 -d > "$RUNNER_TEMP/afklm.crt"
+          printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/afklm.key"
+
+      # With AFKLM_LIVE=1 the test fails on any missing variable.
+      - name: Run the sandbox flow
+        env:
+          AFKLM_LIVE: "1"
+          AFKLM_CERT_PEM: ${{ runner.temp }}/afklm.crt
+          AFKLM_KEY_PEM: ${{ runner.temp }}/afklm.key
+          AFKLM_ENDPOINT: ${{ secrets.AFKLM_ENDPOINT }}
+          AFKLM_USER: ${{ secrets.AFKLM_USER }}
+          AFKLM_PASSWORD: ${{ secrets.AFKLM_PASSWORD }}
+          AFKLM_PARTY_ID: ${{ secrets.AFKLM_PARTY_ID }}
+          AFKLM_IATA_NUMBER: ${{ secrets.AFKLM_IATA_NUMBER }}
+          AFKLM_PSEUDO_CITY: ${{ secrets.AFKLM_PSEUDO_CITY }}
+          AFKLM_AGENCY_NAME: ${{ secrets.AFKLM_AGENCY_NAME }}
+          AFKLM_AGENCY_EMAIL: ${{ secrets.AFKLM_AGENCY_EMAIL }}
+          AFKLM_AGENCY_PHONE: ${{ secrets.AFKLM_AGENCY_PHONE }}
+          AFKLM_AGGREGATOR_ID: ${{ secrets.AFKLM_AGGREGATOR_ID }}
+          AFKLM_AGGREGATOR_NAME: ${{ secrets.AFKLM_AGGREGATOR_NAME }}
+        run: go test -count=1 -run '^TestLiveSandbox$' ./adapters/afklm/
+
+      # Recordings under testdata/private hold passenger data: never upload them.
+      - name: Clean up
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/ovpn/pid" ]; then sudo kill "$(sudo cat "$RUNNER_TEMP/ovpn/pid")" || true; fi
+          sudo rm -rf "$RUNNER_TEMP/ovpn" "$RUNNER_TEMP/afklm.crt" "$RUNNER_TEMP/afklm.key"

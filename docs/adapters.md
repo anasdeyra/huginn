@@ -209,7 +209,7 @@ A connection can be enabled only when all three hold:
 
 1. The adapter implements every operation its descriptor claims.
 2. It passes the conformance suite: recorded-fixture replay for each claimed operation, plus checks on money, taxes, IDs and redaction.
-3. Live sandbox suites run per carrier, nightly and on every change to shared code. One carrier failing never blocks another carrier's release.
+3. Live sandbox suites run per carrier. One carrier failing never blocks another carrier's release. A suite that writes, such as AF-KLM's, which creates an order and issues a ticket, runs only on demand after approval (D74).
 
 ## Adding a channel
 

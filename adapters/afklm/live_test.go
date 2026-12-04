@@ -37,14 +37,16 @@ var liveEnv = []struct {
 	{"aggregator_id", "AFKLM_AGGREGATOR_ID", false}, {"aggregator_name", "AFKLM_AGGREGATOR_NAME", false},
 }
 
-// liveCreds reads the credentials from the environment, or skips when a required one is missing.
+// liveCreds reads the credentials from the environment. It runs only once
+// AFKLM_LIVE is 1, so a missing required one fails rather than skips: a skip
+// would read as a pass in CI.
 func liveCreds(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, e := range liveEnv {
 		v := os.Getenv(e.env)
 		if v == "" && e.required {
-			t.Skipf("%s is not set", e.env)
+			t.Fatalf("AFKLM_LIVE is 1 but %s is not set", e.env)
 		}
 		if v != "" {
 			out[e.key] = v
@@ -206,7 +208,7 @@ func TestLiveSandbox(t *testing.T) {
 	creds := liveCreds(t)
 	certPath, keyPath := os.Getenv("AFKLM_CERT_PEM"), os.Getenv("AFKLM_KEY_PEM")
 	if certPath == "" || keyPath == "" {
-		t.Skip("AFKLM_CERT_PEM or AFKLM_KEY_PEM is not set")
+		t.Fatal("AFKLM_LIVE is 1 but AFKLM_CERT_PEM or AFKLM_KEY_PEM is not set")
 	}
 	prev, _ := filepath.Glob(filepath.Join(sandboxRoot, "run-*"))
 	if len(prev) >= maxLiveRuns {
