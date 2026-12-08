@@ -24,20 +24,23 @@ type soapFault struct{ Code, String string }
 var (
 	errNoRoot    = errors.New("afklm: response has no IATA_ element")
 	errTruncated = errors.New("afklm: response ends inside the IATA_ element")
+	errMismatch  = errors.New("afklm: response closes an element it did not open")
 )
 
 // walk streams data with Decoder.RawToken (D68). The first element whose local
 // name starts with "IATA_" is the root and has the empty path, so a full
 // envelope, a bare Body and no wrapper at all give the same paths. RawToken
 // checks neither prefixes nor balanced tags, which is what lets the bare Body
-// variant decode. Names are matched by local name only. Elements outside the
+// variant decode, so walk checks that each element inside the root closes with
+// its own local name. Names are matched by local name only. Elements outside the
 // root never reach a handler, except a SOAP Fault, which walk returns. It
 // stops when the root closes.
 func walk[S any](data []byte, s *S, h handlers[S]) (*soapFault, error) {
 	d := xml.NewDecoder(bytes.NewReader(data))
 	var (
 		path, text []byte
-		marks      []int // path length before each open root-level element
+		marks      []int    // path length before each open root-level element
+		open       []string // local name of each open element in the root
 		inRoot     bool
 		fault      *soapFault
 		field      *string // the Fault child being read
@@ -57,7 +60,7 @@ func walk[S any](data []byte, s *S, h handlers[S]) (*soapFault, error) {
 				switch {
 				case strings.HasPrefix(t.Name.Local, "IATA_"):
 					inRoot = true
-					marks = append(marks, 0)
+					marks, open = append(marks, 0), append(open, t.Name.Local)
 					if f := h.start[""]; f != nil {
 						f(s, t)
 					}
@@ -70,7 +73,7 @@ func walk[S any](data []byte, s *S, h handlers[S]) (*soapFault, error) {
 				}
 				continue
 			}
-			marks = append(marks, len(path))
+			marks, open = append(marks, len(path)), append(open, t.Name.Local)
 			path = append(append(path, '/'), t.Name.Local...)
 			if f := h.start[string(path)]; f != nil {
 				f(s, t)
@@ -86,11 +89,14 @@ func walk[S any](data []byte, s *S, h handlers[S]) (*soapFault, error) {
 				text = text[:0]
 				continue
 			}
+			if open[len(open)-1] != t.Name.Local {
+				return fault, errMismatch
+			}
 			if f := h.leaf[string(path)]; f != nil {
 				f(s, strings.TrimSpace(string(text)))
 			}
 			path = path[:marks[len(marks)-1]]
-			marks = marks[:len(marks)-1]
+			marks, open = marks[:len(marks)-1], open[:len(open)-1]
 			text = text[:0]
 			if len(marks) == 0 { // the root closed
 				return fault, nil

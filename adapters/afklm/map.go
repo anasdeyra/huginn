@@ -370,13 +370,13 @@ func penalties(it *ndcItem, segs []string) (air.Conditions, string) {
 				}
 				ap.Fee = &fee // in its own currency (D32)
 			}
-			switch {
+			switch { // a NOSHOW application wins over its Change or Cancellation type
+			case p.Type == "NoShow" || strings.HasPrefix(p.App, "NOSHOW"):
+				c.NoShow = append(c.NoShow, ap)
 			case p.Type == "Change":
 				c.Change = append(c.Change, ap)
 			case p.Type == "Cancellation":
 				c.Cancel = append(c.Cancel, ap)
-			case p.Type == "NoShow" || strings.HasPrefix(p.App, "NOSHOW"):
-				c.NoShow = append(c.NoShow, ap)
 			}
 		}
 		break

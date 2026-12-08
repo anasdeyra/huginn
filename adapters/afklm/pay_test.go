@@ -87,11 +87,11 @@ func tickets(t *testing.T, o air.Order) []string {
 		for _, d := range it.Documents {
 			out = append(out, d.Number)
 			if len(d.Coupons) == 0 {
-				t.Errorf("ticket %s has no coupons", d.Number)
+				t.Error("a ticket has no coupons")
 			}
 			for _, c := range d.Coupons {
 				if c.Status != air.CouponOpen {
-					t.Errorf("ticket %s coupon %d is %s", d.Number, c.Number, c.Status)
+					t.Errorf("a ticket's coupon %d is %s", c.Number, c.Status)
 				}
 			}
 		}

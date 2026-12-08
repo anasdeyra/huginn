@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing/iotest"
 	"time"
 
 	"github.com/anasdeyra/huginn/adapter"
@@ -143,12 +144,15 @@ var framing = map[string]bool{"Content-Length": true, "Transfer-Encoding": true,
 // changes the body's length: the supplier's chunk sizes or Content-Length
 // would no longer match, and NewReplay could not read the text back.
 func (s *stack) dumpResponse(resp *http.Response) ([]byte, error) {
+	if resp.Body == nil { // a custom Base may return no body; http.Client allows it
+		resp.Body = http.NoBody
+	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil { // the caller still reads what arrived, then the error
 		resp.Body = struct {
 			io.Reader
 			io.Closer
-		}{io.MultiReader(bytes.NewReader(body), resp.Body), resp.Body}
+		}{io.MultiReader(bytes.NewReader(body), iotest.ErrReader(err)), resp.Body}
 		return nil, err
 	}
 	resp.Body.Close()

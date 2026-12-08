@@ -64,5 +64,5 @@ The live AF search response decodes and maps in 2.9 ms p50 and 5.4 ms p99, measu
 - **Measured.** Decoding is 0.2% of the live search's 1.8 s, far inside 5%.
 - **Projected.** At 62 MB/s, a response passes 5% of 1.8 s only above about 5.6 MB. The largest sample, 4.7 MB, takes 72 ms p50, 4% of 1.8 s, even if it came back as fast as a 136 KB one.
 - **Against production.** AF-KLM's published average is 0.53 s. Against it, responses above about 1.6 MB pass 5%. Larger responses take longer to build and send, but production latency per size is not measured.
-- **Verdict.** D19 holds for AF-KLM, and D68 stands: no faster parser before v1. Revisit if production shows responses above 1.6 MB answered in under 20 times their decoding time.
+- **Verdict.** D19 holds for the measured AF-KLM search, a 136 KB response. It is not shown for larger responses: they pass 5% of the published average, and their live latency is not measured. D68 stands for now: no faster parser before v1. Revisit if production shows responses above 1.6 MB answered in under 20 times their decoding time.
 - **Writes are slow, not decoding.** Book and Pay took 8 to 9 s on the sandbox for responses under 30 KB, which decode in well under 1 ms. They stay inside AF-KLM's 35 s and 30 s gateway timeouts and the descriptor's 45 s write limit.

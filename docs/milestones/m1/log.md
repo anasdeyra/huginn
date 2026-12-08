@@ -158,7 +158,7 @@ The user scrapped the first M1 draft and asked for a fresh plan. Opus re-derived
   - Opus re-derived run 2 from the raw XML. The cheapest AF offer is 71.30 EUR: base 28.00 plus one empty-code tax line of 43.30 (D72). OfferPrice itemises it as YR 3.00, FR 5.21, FR 13.15, O4 7.40 and QX 14.54, which add up to 43.30, with booking class `G`, the Basic fare family and `70J` published. CDG 06:55 and AMS 08:20 are local times placed at +01:00 for January. Offer expiry is UTC, 30 minutes after the search.
   - Orders: Book is order `K` (on hold) with item `K` (held) and the stated UTC time limit. Pay is order `T` (issued) with three `SUCCESSFUL` payment statuses and coupon `I` read as open in the issuance response. Retrieve is order `T` with coupon `O` (open) and one 13-digit ticket.
   - **Latency per operation in run 2:** AF search 1.8 s for 136 KB, price 1.7 s for 17 KB, book 8 s for 28 KB, pay 8.8 s for 12 KB, retrieve 4 s for 12 KB. All are well inside AF-KLM's gateway timeouts and the descriptor's limits.
-  - **D19.** The live 136 KB search decodes and maps in 2.9 ms p50 (5.4 ms p99), 0.2% of its 1.8 s. D19 holds for AF-KLM and D68 stands. See [benchmarks.md](benchmarks.md).
+  - **D19.** The live 136 KB search decodes and maps in 2.9 ms p50 (5.4 ms p99), 0.2% of its 1.8 s. D19 holds for that measured search; larger responses are not shown, since their live latency is not measured. D68 stands for now. See [benchmarks.md](benchmarks.md).
 - **Review findings, fixed by Opus:**
   - **Recordings did not replay (engine fix).** The M0 recorder masked a response after `httputil.DumpResponse` had framed it. Masking shortens the body, so every masked response kept a wrong chunk size or `Content-Length`, chunked or not. The executor worked around it in the test. The recorder now masks the body first, then frames it with the `Content-Length` of the masked body and drops chunking. Test: `TestMaskedRecordingReplays`, which failed before the fix. This is the only engine change M1 needed.
   - **The workaround stays for run 2 only.** Run 2 was recorded before the fix, and removing `unchunked` would mean editing the private recording or spending a live run. It is now marked `shortcut:` and is a no-op on newer recordings.
@@ -186,7 +186,7 @@ The user scrapped the first M1 draft and asked for a fresh plan. Opus re-derived
   - The README status line says M1 is done and credits the airport data.
 - **Decisions added in M1:**
   - D69 to D73 are new. D73 is the per-airline search.
-  - D19 is checked for AF-KLM: decoding stays inside 5%.
+  - D19 is checked for the measured AF-KLM search: decoding stays inside 5%. Larger responses wait on live latency per size.
   - D70 is confirmed on the sandbox, and D71 now names the approved data source.
   - Open rows updated: NDC schema version (AF-KLM is 18.2) and fare types (the sandbox also showed only `70J`). None is fully answered.
 - **Engine changes M1 proved necessary:** one. The recorder masks a response before framing it, so recordings replay.
@@ -195,8 +195,7 @@ The user scrapped the first M1 draft and asked for a fresh plan. Opus re-derived
   - Offers with a mandatory service item are dropped, and OfferPrice upsells are ignored.
   - Only fare type `70J` maps. Card surcharges fail the call.
   - Pay's price guard uses the stored total.
-  - A rebuilt order state maps passengers by name and type code.
-  - NDC errors map the same for every operation (phase 3 follow-up).
+  - A rebuilt order state maps passengers by name, type code and birth date, and fails on namesakes it cannot tell apart.
   - A search that loses one airline reads `ok` (D73).
   - `unchunked` stays until a live run re-records.
   - Each one is marked `shortcut:` in the code. `/ponytail-debt` lists them.
@@ -204,3 +203,18 @@ The user scrapped the first M1 draft and asked for a fresh plan. Opus re-derived
   - The user merges `m1` into `main`.
   - The user decides whether to ask AF-KLM to give the sandbox agency a KL point of sale. With it, one more live run (3 remain) would prove a KL search and re-record run 2 with the fixed recorder, so `unchunked` can go.
   - Plan M2: servicing, services and mandatory service items, instant Book, and NDC errors per operation.
+
+## Post-merge review (CodeRabbit on PR #1)
+
+Fixed on `m1-review-fixes`:
+
+- Recordings mask `GivenName`, `Surname` and `Birthdate`.
+- NDC error 375 is `supplier_rejected` on OrderChange and OrderRetrieve (the agency does not own the order) and stays `offer_expired` elsewhere. `decode` takes the service.
+- A penalty applied to `NOSHOW` is a no-show penalty whatever its type.
+- `mapOrder` fails with `total_mismatch` when the header total is not the sum of the item totals, so Pay never sends an amount the items do not cost (D33).
+- A rebuilt order state also compares birth dates, and fails instead of guessing between namesakes.
+- `walk` rejects a closing tag that does not match the open element.
+- The recorder accepts a nil response body and replays a short body's read error to the caller.
+- The redaction check fails when no recording can be inspected. The ticket helper no longer prints ticket numbers.
+- The D19 verdict covers the measured 136 KB search only.
+- The release workflow does not persist the job token in the Git configuration.

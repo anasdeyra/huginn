@@ -2,10 +2,12 @@ package afklm
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/anasdeyra/huginn/air"
@@ -18,7 +20,7 @@ func TestOrderUnknownStatusAndPayments(t *testing.T) {
 		`<OrderItem><OrderItemID>x</OrderItemID><StatusCode>SB</StatusCode><Price><BaseAmount CurCode="EUR">10.00</BaseAmount><TotalAmount CurCode="EUR">10.00</TotalAmount></Price></OrderItem>` +
 		`<TotalPrice><TotalAmount CurCode="EUR">10.00</TotalAmount></TotalPrice></Order></Response>` +
 		`<PaymentInfo><PaymentStatusCode>FAILED</PaymentStatusCode></PaymentInfo></IATA_OrderViewRS>`
-	doc, err := decode([]byte(body), orderHandlers)
+	doc, err := decode(svcOrderRetrieve, []byte(body), orderHandlers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +61,7 @@ func TestOrderConjunctionAndCouponI(t *testing.T) {
 		`<Ticket><Coupon><CouponNumber>1</CouponNumber><CouponStatusCode>O</CouponStatusCode></Coupon>` +
 		`<TicketDocTypeCode>C</TicketDocTypeCode><TicketNumber>0570000000002</TicketNumber></Ticket>` +
 		`</TicketDocInfo></Response></IATA_OrderViewRS>`
-	doc, err := decode([]byte(body), orderHandlers)
+	doc, err := decode(svcOrderRetrieve, []byte(body), orderHandlers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +106,7 @@ func TestOrderSamples(t *testing.T) {
 			return err
 		}
 		n++
-		doc, err := decode(b, orderHandlers)
+		doc, err := decode(svcOrderRetrieve, b, orderHandlers)
 		if err != nil {
 			t.Errorf("%s: %v", p, err)
 			return nil
@@ -138,5 +140,59 @@ func TestOrderSamples(t *testing.T) {
 	})
 	if err != nil || n < 40 {
 		t.Errorf("walked %d OrderView samples: %v", n, err)
+	}
+}
+
+// Pay sends the stored total, so a header total the items do not add up to fails the order (D33).
+func TestOrderTotalMismatch(t *testing.T) {
+	const body = `<IATA_OrderViewRS><Response><Order><OrderID>AF1</OrderID><OwnerCode>AF</OwnerCode><StatusCode>K</StatusCode>` +
+		`<OrderItem><OrderItemID>x</OrderItemID><Price><BaseAmount CurCode="EUR">10.00</BaseAmount><TotalAmount CurCode="EUR">10.00</TotalAmount></Price></OrderItem>` +
+		`<TotalPrice><TotalAmount CurCode="EUR">12.00</TotalAmount></TotalPrice></Order></Response></IATA_OrderViewRS>`
+	doc, err := decode(svcOrderRetrieve, []byte(body), orderHandlers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mapOrder(doc, nil, false); err == nil || !strings.Contains(err.Error(), dropTotalMismatch) {
+		t.Errorf("got %v", err)
+	}
+}
+
+// A NOSHOW application is a no-show penalty whatever its type.
+func TestPenaltiesNoShowFirst(t *testing.T) {
+	it := &ndcItem{Frags: []ndcFrag{{Segs: []string{"S1"}, HasRule: true, Penalties: []ndcPenalty{
+		{Type: "Change", App: "NOSHOW_PDE"}, {Type: "Cancellation", App: "NOSHOW_ADE"},
+		{Type: "Change", App: "PDE"}, {Type: "Cancellation", App: "ADE"},
+	}}}}
+	c, reason := penalties(it, []string{"S1"})
+	if reason != "" || len(c.NoShow) != 2 || len(c.Change) != 1 || len(c.Cancel) != 1 {
+		t.Errorf("conditions %+v, %q", c, reason)
+	}
+}
+
+// 375 is an expired offer on OrderCreate but an ownership refusal on an existing order.
+func TestError375PerOperation(t *testing.T) {
+	errs := []ndcError{{Code: "375", Text: "t"}}
+	for svc, want := range map[service]air.ErrorCode{svcOrderCreate: air.CodeOfferExpired, svcOrderChange: air.CodeSupplierRejected, svcOrderRetrieve: air.CodeSupplierRejected} {
+		var ae *air.Error
+		if err := mapNDCError(svc, errs); !errors.As(err, &ae) || ae.Code != want {
+			t.Errorf("%s: got %v, want %s", svc.body, err, want)
+		}
+	}
+}
+
+// Namesakes are told apart by birth date, whatever the NDC order; without one the rebuild fails.
+func TestRebuildRefsNamesakes(t *testing.T) {
+	pax := []ndcPax{{ID: "PAX1", First: "A", Last: "B", PTC: "ADT", BirthDate: "1990-02-02"}, {ID: "PAX2", First: "A", Last: "B", PTC: "ADT", BirthDate: "1980-01-01"}}
+	stored := []air.Passenger{
+		{Ref: "old", Type: "ADT", FirstName: "A", LastName: "B", BirthDate: air.Date{Year: 1980, Month: 1, Day: 1}},
+		{Ref: "young", Type: "ADT", FirstName: "A", LastName: "B", BirthDate: air.Date{Year: 1990, Month: 2, Day: 2}},
+	}
+	refs, err := rebuildRefs(pax, stored)
+	if err != nil || refs["PAX1"] != "young" || refs["PAX2"] != "old" {
+		t.Errorf("refs %v, %v", refs, err)
+	}
+	pax[0].BirthDate, pax[1].BirthDate = "", ""
+	if _, err := rebuildRefs(pax, stored); err == nil {
+		t.Error("namesakes without birth dates matched")
 	}
 }

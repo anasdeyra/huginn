@@ -122,7 +122,7 @@ func shop(ctx context.Context, c adapter.Conn, s settings, req air.SearchRequest
 	if err != nil {
 		return nil, err
 	}
-	doc, err := decode(data, shopHandlers)
+	doc, err := decode(svcAirShopping, data, shopHandlers)
 	if err != nil {
 		return nil, err
 	}

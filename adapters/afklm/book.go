@@ -136,7 +136,7 @@ func (*Adapter) Book(ctx context.Context, c adapter.Conn, offer adapter.OfferSta
 	if err != nil {
 		return adapter.OrderState{}, err
 	}
-	doc, err := decode(data, orderHandlers)
+	doc, err := decode(svcOrderCreate, data, orderHandlers)
 	if err != nil {
 		return adapter.OrderState{}, err
 	}
