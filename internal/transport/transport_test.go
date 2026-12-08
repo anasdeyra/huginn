@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -357,5 +358,44 @@ func TestMaskedRecordingReplays(t *testing.T) {
 		if err != nil || string(b) != "<r><Pw>***</Pw> ***</r>" {
 			t.Errorf("%s replayed %q, %v", op, b, err)
 		}
+	}
+}
+
+type rtFunc func(*http.Request) (*http.Response, error)
+
+func (f rtFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Recording must not panic on a nil body, nor hide a short body's read error.
+func TestRecordedBodyEdges(t *testing.T) {
+	for name, c := range map[string]struct {
+		raw     string // empty: a response with a nil Body
+		want    string
+		wantErr bool
+	}{
+		"nil body": {"", "", false},
+		"short":    {"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc", "abc", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			base := rtFunc(func(r *http.Request) (*http.Response, error) {
+				if c.raw == "" {
+					return &http.Response{StatusCode: 200, Status: "200 OK", ProtoMajor: 1, ProtoMinor: 1, Header: http.Header{}, Request: r}, nil
+				}
+				return http.ReadResponse(bufio.NewReader(strings.NewReader(c.raw)), r)
+			})
+			rec := &memRecorder{}
+			cl := New(Config{ConnectionID: "conn", Base: base, Recorder: rec})
+			resp, err := do(t, cl, WithOp(context.Background(), Op{"search", Shopping}), "GET", "http://x.invalid/", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if string(b) != c.want || (err != nil) != c.wantErr {
+				t.Errorf("read %q, %v", b, err)
+			}
+			if len(rec.xs) != 1 || (rec.xs[0].Error != "") != c.wantErr {
+				t.Errorf("recorded %+v", rec.xs)
+			}
+		})
 	}
 }

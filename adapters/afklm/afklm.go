@@ -30,11 +30,12 @@ func (*Adapter) Descriptor() []byte { return descriptor }
 
 // Redaction implements adapter.Redactor. The transport already masks every
 // credential value and the standard headers; these are the NDC fields that
-// can carry secrets or personal data. Emails and phones are fields too,
+// can carry secrets or personal data, passenger names and birth dates among
+// them. Emails and phones are fields too,
 // because AF-KLM echoes the agency's contact in another form (an email in
 // upper case, a phone without its +), which the credential mask misses.
 func (*Adapter) Redaction() adapter.Redaction {
 	return adapter.Redaction{
-		Fields: []string{"Password", "CardNumber", "SeriesCode", "EnrollmentStatusText", "IdentityDocID", "EmailAddressText", "PhoneNumber"},
+		Fields: []string{"Password", "CardNumber", "SeriesCode", "EnrollmentStatusText", "IdentityDocID", "EmailAddressText", "PhoneNumber", "GivenName", "Surname", "Birthdate"},
 	}
 }

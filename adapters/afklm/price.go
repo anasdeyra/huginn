@@ -67,7 +67,7 @@ func (*Adapter) Price(ctx context.Context, c adapter.Conn, offer adapter.OfferSt
 	if err != nil {
 		return adapter.OfferState{}, err
 	}
-	doc, err := decode(data, priceHandlers)
+	doc, err := decode(svcOfferPrice, data, priceHandlers)
 	if err != nil {
 		return adapter.OfferState{}, err
 	}

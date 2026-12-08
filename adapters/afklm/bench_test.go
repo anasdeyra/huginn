@@ -32,7 +32,7 @@ func BenchmarkDecodeAirShopping(b *testing.B) {
 			if err != nil {
 				b.Skipf("sample missing: %s", c.file)
 			}
-			first, err := decode(data, shopHandlers)
+			first, err := decode(svcAirShopping, data, shopHandlers)
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -46,7 +46,7 @@ func BenchmarkDecodeAirShopping(b *testing.B) {
 			b.ResetTimer()
 			for range b.N {
 				t0 := time.Now()
-				doc, err := decode(data, shopHandlers)
+				doc, err := decode(svcAirShopping, data, shopHandlers)
 				if err != nil {
 					b.Fatal(err)
 				}

@@ -39,6 +39,8 @@ func TestWalkBroken(t *testing.T) {
 		"cut in a tag": {`<IATA_AirShoppingRS><Response><DataLists><PaxList><Pax><Pax`, nil},
 		"no root":      {`<html><body>Service Unavailable</body></html>`, errNoRoot},
 		"empty":        {``, errNoRoot},
+		"extra close":  {`<IATA_AirShoppingRS><Response></DataLists></Pax></Response></IATA_AirShoppingRS>`, errMismatch},
+		"wrong root":   {`<IATA_AirShoppingRS><Response></Response></IATA_OrderViewRS>`, errMismatch},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var d ndcDoc
@@ -47,11 +49,6 @@ func TestWalkBroken(t *testing.T) {
 				t.Fatalf("got %v, want %v", err, c.want)
 			}
 		})
-	}
-	// RawToken does not balance tags: extra closing tags end the root early, without a panic.
-	var d ndcDoc
-	if _, err := walk([]byte(`<IATA_AirShoppingRS><Response></DataLists></Pax></Response></IATA_AirShoppingRS>`), &d, h); err != nil {
-		t.Fatal(err)
 	}
 }
 

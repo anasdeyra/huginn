@@ -2,6 +2,7 @@ package afklm
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/anasdeyra/huginn/adapter"
@@ -38,13 +39,15 @@ func (*Adapter) Retrieve(ctx context.Context, c adapter.Conn, os adapter.OrderSt
 	if err != nil {
 		return adapter.OrderState{}, err
 	}
-	doc, err := decode(data, orderHandlers)
+	doc, err := decode(svcOrderRetrieve, data, orderHandlers)
 	if err != nil {
 		return adapter.OrderState{}, err
 	}
 	refs := map[string]string{}
 	if rebuilt {
-		refs = rebuildRefs(doc.Pax, os.Order.Passengers)
+		if refs, err = rebuildRefs(doc.Pax, os.Order.Passengers); err != nil {
+			return adapter.OrderState{}, err
+		}
 	}
 	for _, p := range st.Passengers {
 		refs[p.PaxID] = p.Ref
@@ -53,18 +56,29 @@ func (*Adapter) Retrieve(ctx context.Context, c adapter.Conn, os adapter.OrderSt
 }
 
 // rebuildRefs maps each NDC passenger to the stored order's passenger with the
-// same last name, first name and type code, ignoring case. Each stored
-// passenger is used once. An unmatched passenger is left out, so it keeps its NDC ID.
-func rebuildRefs(pax []ndcPax, stored []air.Passenger) map[string]string {
+// same last name, first name and type code, ignoring case, and the same birth
+// date when both state one. Each stored passenger is used once. An unmatched
+// passenger is left out, so it keeps its NDC ID. A passenger with two
+// candidates fails the call: guessing could swap refs and their tickets.
+func rebuildRefs(pax []ndcPax, stored []air.Passenger) (map[string]string, error) {
 	refs := map[string]string{}
 	used := map[int]bool{}
 	for _, p := range pax {
+		birth, _ := air.ParseDate(p.BirthDate)
+		match := -1
 		for i, sp := range stored {
-			if !used[i] && strings.EqualFold(sp.LastName, p.Last) && strings.EqualFold(sp.FirstName, p.First) && strings.EqualFold(sp.Type, p.PTC) {
-				used[i], refs[p.ID] = true, sp.Ref
-				break
+			if used[i] || !strings.EqualFold(sp.LastName, p.Last) || !strings.EqualFold(sp.FirstName, p.First) || !strings.EqualFold(sp.Type, p.PTC) ||
+				!birth.IsZero() && !sp.BirthDate.IsZero() && birth != sp.BirthDate {
+				continue
 			}
+			if match >= 0 {
+				return nil, fmt.Errorf("afklm: order cannot be mapped: passenger %s matches two stored passengers", p.ID)
+			}
+			match = i
+		}
+		if match >= 0 {
+			used[match], refs[p.ID] = true, stored[match].Ref
 		}
 	}
-	return refs
+	return refs, nil
 }

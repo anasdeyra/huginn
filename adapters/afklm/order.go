@@ -92,6 +92,7 @@ func mapOrder(doc *ndcDoc, refs map[string]string, issuance bool) (adapter.Order
 	}
 
 	st := orderState{OrderID: o.ID, Owner: o.Owner, Total: total}
+	sum := air.Money{Currency: total.Currency} // items are the only source of price (D33)
 	contacts := index(doc.Contacts, func(c ndcContact) string { return c.ID })
 	for _, p := range doc.Pax {
 		pp := air.Passenger{Ref: m.paxRefs[p.ID], Type: p.PTC, Title: p.Title, FirstName: p.First, LastName: p.Last}
@@ -116,6 +117,9 @@ func mapOrder(doc *ndcDoc, refs map[string]string, issuance bool) (adapter.Order
 		price, ok := mapPrice(it.Price)
 		if !ok {
 			return fail(dropBadPrice)
+		}
+		if sum, err = sum.Add(price.Total); err != nil {
+			return fail(dropTotalMismatch)
 		}
 		oi := air.OrderItem{ID: orderItemID(it.ID), Kind: air.KindService, Status: air.ItemUnknown, Price: price}
 		if s, ok := itemStatuses[it.Status]; ok {
@@ -160,6 +164,9 @@ func mapOrder(doc *ndcDoc, refs map[string]string, issuance bool) (adapter.Order
 		}
 		out.Items = append(out.Items, oi)
 		st.Items = append(st.Items, it.ID)
+	}
+	if sum != total { // Pay sends the total, so it must be what the items cost
+		return fail(dropTotalMismatch)
 	}
 	return adapter.OrderState{Order: out, State: encodeOrderState(st)}, nil
 }

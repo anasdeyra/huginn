@@ -78,7 +78,7 @@ func (a *Adapter) Pay(ctx context.Context, c adapter.Conn, order adapter.OrderSt
 	if err != nil {
 		return adapter.OrderState{}, err
 	}
-	doc, err := decode(data, orderHandlers)
+	doc, err := decode(svcOrderChange, data, orderHandlers)
 	if err != nil {
 		return adapter.OrderState{}, err
 	}

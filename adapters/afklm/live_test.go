@@ -261,8 +261,12 @@ func assertRunRedacted(t *testing.T, runDir string, creds map[string]string) {
 		}
 	}
 	files := 0
-	filepath.WalkDir(runDir, func(p string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+	err := filepath.WalkDir(runDir, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			t.Errorf("redaction: cannot inspect the recordings: %v", err)
+			return nil
+		}
+		if d.IsDir() {
 			return nil
 		}
 		data, err := os.ReadFile(p)
@@ -281,6 +285,9 @@ func assertRunRedacted(t *testing.T, runDir string, creds map[string]string) {
 		}
 		return nil
 	})
+	if err != nil || files == 0 {
+		t.Errorf("redaction: checked %d recorded files: %v", files, err)
+	}
 	t.Logf("redaction: checked %d recorded files", files)
 }
 

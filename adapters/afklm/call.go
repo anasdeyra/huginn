@@ -74,11 +74,9 @@ func faultError(f *soapFault, status int) error {
 	return fmt.Errorf("afklm: soap fault %s - %s (http %d)", f.Code, f.String, status)
 }
 
-// mapNDCError maps the first NDC Error of a 200 response, or returns nil when
-// there is none. Every operation's decoder uses it.
-//
-// shortcut: codes map the same for every operation (375 on OrderChange means the agency does not own the order, not an expired offer), upgrade to per-operation maps with M2 servicing
-func mapNDCError(errs []ndcError) error {
+// mapNDCError maps the first NDC Error of svc's 200 response, or returns nil
+// when there is none. Every operation's decoder uses it.
+func mapNDCError(svc service, errs []ndcError) error {
 	if len(errs) == 0 {
 		return nil
 	}
@@ -87,6 +85,9 @@ func mapNDCError(errs []ndcError) error {
 	case "254", "900": // provider timeouts
 		return fmt.Errorf("afklm: ndc error %s: %s", e.Code, e.Text)
 	case "293", "375", "490": // the offer no longer exists
+		if e.Code == "375" && (svc == svcOrderChange || svc == svcOrderRetrieve) { // the agency does not own the order
+			break
+		}
 		return &air.Error{Code: air.CodeOfferExpired, SupplierCode: e.Code, SupplierText: e.Text}
 	}
 	text := e.Text
@@ -96,8 +97,8 @@ func mapNDCError(errs []ndcError) error {
 	return &air.Error{Code: air.CodeSupplierRejected, SupplierCode: e.Code, SupplierText: text}
 }
 
-// decode walks a 200 body into an ndcDoc and maps a fault or NDC error to an error.
-func decode(data []byte, h handlers[ndcDoc]) (*ndcDoc, error) {
+// decode walks svc's 200 body into an ndcDoc and maps a fault or NDC error to an error.
+func decode(svc service, data []byte, h handlers[ndcDoc]) (*ndcDoc, error) {
 	var doc ndcDoc
 	fault, err := walk(data, &doc, h)
 	if err != nil {
@@ -106,7 +107,7 @@ func decode(data []byte, h handlers[ndcDoc]) (*ndcDoc, error) {
 	if fault != nil {
 		return nil, faultError(fault, http.StatusOK)
 	}
-	if err := mapNDCError(doc.Errors); err != nil {
+	if err := mapNDCError(svc, doc.Errors); err != nil {
 		return nil, err
 	}
 	return &doc, nil
