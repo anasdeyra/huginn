@@ -209,7 +209,7 @@ A connection can be enabled only when all three hold:
 
 1. The adapter implements every operation its descriptor claims.
 2. It passes the conformance suite: recorded-fixture replay for each claimed operation, plus checks on money, taxes, IDs and redaction.
-3. Live sandbox suites run per carrier, nightly and on every change to shared code. One carrier failing never blocks another carrier's release.
+3. Live sandbox suites run per carrier. One carrier failing never blocks another carrier's release. A suite that writes, such as AF-KLM's, which creates an order and issues a ticket, runs only on demand after approval (D74).
 
 ## Adding a channel
 
@@ -229,12 +229,55 @@ The target: a standards-compliant carrier reaches search and book in weeks, by o
 
 | Package | Channel | Notes |
 |---|---|---|
-| `afklm` | Air France-KLM NDC | Direct connect. |
+| `afklm` | Air France-KLM NDC | Direct connect over mutual TLS. Search to ticket since M1, see below. |
 | `iberia` | Iberia NDC | Direct connect. Other IAG carriers, such as British Airways, are added one by one after v1. |
 | `transavia` | Transavia direct API | Low-cost carrier API, not NDC. The adapter builds order items itself (D33). The descriptor declares only the servicing Transavia exposes. |
 | `amadeusgds` | Amadeus Edifact (GDS) | Classic GDS content through Amadeus Web Services over SOAP, not raw Edifact messages. Stateful sessions are pooled in the adapter. |
 
 After v1: `amadeusndcx` (Amadeus NDC[X], SOAP, per-carrier descriptor overrides, needs Amadeus certification) and `ba` (British Airways NDC). The descriptor example above uses NDC[X] only because it shows per-carrier overrides.
+
+## Air France-KLM (`afklm-ndc`)
+
+Built in M1 ([plan](milestones/m1/plan.md), [log](milestones/m1/log.md)) and run once from search to ticket on the AF-KLM sandbox. SOAP 1.1 over HTTPS with a client certificate, IATA NDC 18.2, one path and `SOAPAction` per service. The descriptor:
+
+```yaml
+adapter: afklm-ndc
+schema: 1
+operations:
+  shop:
+    trip_types: [one_way, return, multi_city]
+    passenger_types: [ADT, CHD, YTH, YCD]
+  price: {}
+  book: {hold: true, payment: separate}
+  pay:
+    methods: [cash]
+    settlement: [bsp]
+    ticket_stock: airline
+    when: [held]
+  retrieve: {}
+content:
+  fare_families: true
+  fare_types: [published]
+  conditions:
+    offer: [penalties, no_show, baggage]
+    order: [penalties, no_show]
+  penalty_amounts: stated
+limits:
+  sessions: stateless
+  timeout_ms: {read: 25000, write: 45000}
+```
+
+- **Connection settings.** Credential map keys: `endpoint`, `user`, `password`, `party_id`, `iata_number`, `pseudo_city`, `agency_name`, `agency_email` and `agency_phone` are required. `aggregator_id` and `aggregator_name` are optional and replace the enabled system in the party block. The transport masks every value in recordings. The client certificate is the caller's, through the `Transport` hook (D70).
+- **Search.** One AirShopping request per airline, AF and KL, sent at the same time, because AF-KLM rejects a request that names both (D73). Each airline's offers arrive as one batch. The search fails only when no airline gave an offer.
+- **Offers.** Shopping states only a tax total, carried as one tax line with an empty code until Price itemises it (D72). Flight times are local and placed with the airport table (D71). An offer with a mandatory priced service item, such as an Economy Comfort seat, is dropped until `air` can show it (decisions.md, Open). Upsell offers from OfferPrice are ignored.
+- **Fare type.** Only `70J` maps to `published`. Anything else is `unknown` until a recorded response proves the private and corporate codes (D59).
+- **Book.** Hold only. OrderCreate never takes a payment, and every order is created held. Book without `Hold`, and Book with services, are refused with `unsupported` before any call.
+- **Pay.** Agency cash (BSP) only, as one OrderChange that issues the tickets. The price guard (D46) compares `ExpectedTotal` with the order total stored at Book or the last Retrieve, before anything is sent. All payment statuses `FAILED` give `supplier_rejected`. `PENDING`, `FAILED` beside `SUCCESSFUL`, or an order still held after issuance give `ambiguous_outcome`, so the engine retrieves the order (D18).
+- **Retrieve.** OrderRetrieve. It also rebuilds an unreadable order state (D44).
+- **Statuses.** Order `K` is on hold and `T` issued. Item `K` is held, `T` issued and `X` cancelled. Anything else, AF-KLM's support status `SB` included, is unknown (D42). Coupon `I` is open only in the issuance response.
+- **Errors.** HTTP 401 and 403 are auth failures. A SOAP fault is `supplier_rejected` on a 4xx and a plain error on a 5xx, which the engine reports as `supplier_unavailable` on a read and `ambiguous_outcome` on a write (D18). NDC errors 254 and 900 (provider timeouts) are plain errors, 293, 375 and 490 are `offer_expired`, and any other is `supplier_rejected` with AF-KLM's code and text. A missing setting is `supplier_unavailable`, so a write that never left Huginn does not read as ambiguous.
+- **Redaction.** Besides credentials: `Password`, card fields, `IdentityDocID`, `EnrollmentStatusText`, and every `EmailAddressText` and `PhoneNumber`, because AF-KLM echoes the agency contact in another form, such as a phone without its `+`.
+- **Servicing gaps.** No seats, ancillaries, reshop, cancel, void, refund or passenger update yet (M2). No corporate codes, card payment or infants.
 
 ## Before publishing an adapter
 

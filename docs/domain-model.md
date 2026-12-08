@@ -253,7 +253,7 @@ An exchange takes three calls. `Reshop` lists alternatives. `ReshopQuote` prices
 - **Filed fare.** When the supplier files a fare in another currency, the adapter keeps it in `FiledBase`. It is informational and never enters a sum.
 - **Penalty fees** keep the currency the supplier states, which may differ from the selling currency.
 - **NUC** is not a currency. It never becomes Money and survives only in the rule text.
-- **Taxes.** Every supplier tax code, such as `FR`, `QX` or `YQ`, survives from offer to ticket to refund.
+- **Taxes.** Every supplier tax code, such as `FR`, `QX` or `YQ`, survives from offer to ticket to refund. When a supplier states only a tax total, the price carries one tax line with an empty code, which never names a real tax (D72).
 - **IDs.** Huginn issues its own offer and order IDs. The store maps them to supplier IDs: NDC offer item, service and order item IDs, or a PNR record locator.
-- **Time.** Flight times are local to the airport and stored with their time zone.
+- **Time.** Flight times are local to the airport and stored with their time zone. Adapters place a supplier's local time, stated without an offset, with one shared airport table. An offer at an airport missing from it is dropped (D71).
 - **Capabilities.** Offers and orders record the descriptor version they were produced under, so past behaviour stays explainable.

@@ -48,32 +48,53 @@ func newRedactor(creds []string, r adapter.Redaction) *redactor {
 	return rd
 }
 
+// redact masks a whole HTTP message: its head, then its body.
 func (rd *redactor) redact(b []byte) []byte {
-	s := string(b)
-	for _, c := range rd.creds {
-		s = strings.ReplaceAll(s, c, mask)
+	head, body, found := strings.Cut(string(b), "\r\n\r\n")
+	s := rd.redactHead(head)
+	if found {
+		s += "\r\n\r\n" + rd.redactBody(body)
 	}
-	head, body, found := strings.Cut(s, "\r\n\r\n")
-	lines := strings.Split(head, "\r\n")
+	return []byte(s)
+}
+
+// redactHead masks credentials, the secret headers and card numbers in a
+// request or status line and its header lines.
+func (rd *redactor) redactHead(head string) string {
+	lines := strings.Split(rd.maskCreds(head), "\r\n")
 	for i, l := range lines[1:] { // line 0 is the request or status line
 		if name, _, ok := strings.Cut(l, ":"); ok && rd.headers[textproto.CanonicalMIMEHeaderKey(name)] {
 			lines[i+1] = name + ": " + mask
 		}
 	}
-	s = strings.Join(lines, "\r\n")
-	if found {
-		if rd.xml != nil {
-			body = rd.xml.ReplaceAllString(body, "${1}"+mask)
-			body = rd.json.ReplaceAllString(body, `${1}"`+mask+`"`)
-		}
-		s += "\r\n\r\n" + body
+	return maskCards(strings.Join(lines, "\r\n"))
+}
+
+// redactBody masks credentials, the Redaction fields and card numbers in a body.
+func (rd *redactor) redactBody(body string) string {
+	body = rd.maskCreds(body)
+	if rd.xml != nil {
+		body = rd.xml.ReplaceAllString(body, "${1}"+mask)
+		body = rd.json.ReplaceAllString(body, `${1}"`+mask+`"`)
 	}
-	return []byte(digitRun.ReplaceAllStringFunc(s, func(run string) string {
+	return maskCards(body)
+}
+
+func (rd *redactor) maskCreds(s string) string {
+	for _, c := range rd.creds {
+		s = strings.ReplaceAll(s, c, mask)
+	}
+	return s
+}
+
+// maskCards masks digit runs that pass the Luhn check, as card numbers.
+func maskCards(s string) string {
+	return digitRun.ReplaceAllStringFunc(s, func(run string) string {
 		if len(run) >= 13 && len(run) <= 19 && luhn(run) {
 			return mask
 		}
 		return run
-	}))
+	})
 }
 
 func luhn(digits string) bool {
