@@ -60,5 +60,6 @@ flowchart LR
   M0["M0 Foundations<br/>model, adapter SDK, engine,<br/>store, recording transport"] --> M1["M1 First flow<br/>Air France-KLM NDC sandbox<br/>search to ticket"]
   M1 --> M2["M2 Lifecycle<br/>seats, ancillaries, hold,<br/>cancel, refund, exchange"]
   M2 --> M3["M3 More channels<br/>Iberia, Transavia, Amadeus Edifact<br/>dedupe and routing"]
-  M3 --> M4["M4 Public v0.1<br/>conformance suite, HTTP server,<br/>supplier terms cleared"]
+  M3 --> M4["M4 Text normalisation<br/>services and fare rules<br/>from supplier text"]
+  M4 --> M5["M5 Public v0.1<br/>conformance suite, HTTP server,<br/>supplier terms cleared"]
 ```

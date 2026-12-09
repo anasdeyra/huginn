@@ -26,7 +26,7 @@ Scoping session between the user and Opus. Outcomes:
   - The currency table leaves out withdrawn codes, metals, XDR and XXX.
   - `Error.Is` matches by code.
   - `Card` also implements `fmt.Formatter`, so every verb redacts.
-  - `Duration` fields encode as nanoseconds. Revisit when the HTTP API is written (M4).
+  - `Duration` fields encode as nanoseconds. Revisit when the HTTP API is written (M5).
 - **Review fixes by Opus:**
   - `PaymentKind` used `agency_cash`, while the descriptor's `pay.methods` says `cash` (D62). It is now `cash`, `card`, `credit` and `easy_pay`, so the engine can check a payment against the descriptor with no mapping. architecture.md updated.
   - The glossary defines a fare family as a code and a name, so `FareComponent` gained `FareFamilyName`. `FareFamily` holds the code.

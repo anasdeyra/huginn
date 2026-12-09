@@ -49,7 +49,7 @@ Facts read from the portal samples in `testdata/private/afklm/portal/` (D65), th
 | Servicing: seats, ancillaries, reshop, cancel, passenger update, order history | M2 |
 | The booking reference (PNR) beside the NDC order ID (decisions.md, Open) | When `air` gains a field |
 | Search cache, shared price tier, dedupe, breakers | M3 |
-| HTTP server, config file, conformance suite | M4 |
+| HTTP server, config file, conformance suite | M5 |
 
 ## Choices fixed for M1
 

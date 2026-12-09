@@ -31,9 +31,9 @@ M0 stops there. Anything only a later milestone needs is deferred (see "Out of s
 | Corporate codes in the engine (D37). Until then a Connection addressed by a code gets no offers and coverage `corporate_unsupported`, so a corporate traveller never sees public fares as their deal | When an adapter needs it (M1 or M2) |
 | `carriers` override at routing time. The merge routine exists | After v1, with NDC[X] |
 | Servicing in the engine: `SeatMap`, `Services`, `AddServices`, `Reshop*`, `PassengerUpdate`, `QuoteCancel`, `Cancel`. The methods exist and return `unsupported` | M2 |
-| OpenTelemetry, Prometheus | M4 |
-| HTTP server, config file, `huginn serve` | M4 |
-| Conformance suite. M0 has the registration check and replay transport it will build on | M4 |
+| OpenTelemetry, Prometheus | M5 |
+| HTTP server, config file, `huginn serve` | M5 |
+| Conformance suite. M0 has the registration check and replay transport it will build on | M5 |
 | PCI vault proxy. The `Transport` hook exists, default direct HTTPS | When card payments land |
 
 ## Choices fixed for M0
